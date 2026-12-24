@@ -99,3 +99,14 @@ func TestSelectStageable_TrackedDirectoryKeepsName(t *testing.T) {
 		t.Errorf("problems = %v", sel.Problems)
 	}
 }
+
+func TestDeleteThreshold(t *testing.T) {
+	for in, want := range map[string]int{"": 50, "abc": 50, "10": 10, "0": 0} {
+		if got := DeleteThreshold(in); got != want {
+			t.Errorf("DeleteThreshold(%q) = %d, want %d", in, got, want)
+		}
+	}
+	if HoldDeletions(49, 50) || !HoldDeletions(50, 50) || HoldDeletions(1000, 0) {
+		t.Error("HoldDeletions")
+	}
+}

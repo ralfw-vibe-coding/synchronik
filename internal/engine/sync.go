@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -25,6 +26,9 @@ const (
 	MsgUpdateBlocked     = "update_blocked"
 	MsgPushRejected      = "push_rejected"
 	MsgGitError          = "git_error"
+	MsgFolderMissing     = "folder_missing"    // the synchronized folder is gone (I5)
+	MsgNotASynkFolder    = "not_a_synk_folder" // the folder is not the top of its own git repository
+	MsgDeletionsHeld     = "deletions_held"    // detail: number of held-back deletions (F13)
 )
 
 const maxPushAttempts = 3
@@ -35,11 +39,14 @@ const maxPushAttempts = 3
 func (e Engine) Sync(ctx context.Context, dir string) state.Result {
 	r := state.Result{Repo: dir, Time: time.Now()}
 
-	gitDirOut, err := e.run(ctx, dir, "rev-parse", "--absolute-git-dir")
-	if err != nil {
-		return fail(r, state.Error, MsgGitError, "", err)
+	gitDir, msg, err := e.openRepo(ctx, dir)
+	if msg != "" {
+		r.Status = state.Paused
+		if msg == MsgNotASynkFolder {
+			r.Status = state.Error
+		}
+		return fail(r, r.Status, msg, "", err) // no .git/synk to write the status to
 	}
-	gitDir := strings.TrimSpace(gitDirOut)
 	synkDir := filepath.Join(gitDir, "synk")
 
 	lock, err := state.Acquire(synkDir)
@@ -56,6 +63,29 @@ func (e Engine) Sync(ctx context.Context, dir string) state.Result {
 	r = e.syncLocked(ctx, dir, gitDir, r)
 	_ = state.Save(synkDir, r)
 	return r
+}
+
+// openRepo checks that dir is an existing folder at the top of its own repository and
+// returns its git directory. Without this check, a folder whose .git went missing would
+// let git find an enclosing repository, and synk would commit into the wrong one.
+func (e Engine) openRepo(ctx context.Context, dir string) (gitDir, msg string, err error) {
+	if _, err := os.Stat(dir); err != nil {
+		return "", MsgFolderMissing, err
+	}
+	top, err := e.run(ctx, dir, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return "", MsgNotASynkFolder, err
+	}
+	a, err1 := os.Stat(strings.TrimSpace(top))
+	b, err2 := os.Stat(dir)
+	if err1 != nil || err2 != nil || !os.SameFile(a, b) {
+		return "", MsgNotASynkFolder, fmt.Errorf("%s is not the top folder of a repository (found %s)", dir, strings.TrimSpace(top))
+	}
+	out, err := e.run(ctx, dir, "rev-parse", "--absolute-git-dir")
+	if err != nil {
+		return "", MsgNotASynkFolder, err
+	}
+	return strings.TrimSpace(out), "", nil
 }
 
 func (e Engine) syncLocked(ctx context.Context, dir, gitDir string, r state.Result) state.Result {
@@ -133,7 +163,7 @@ func (e Engine) syncLocked(ctx context.Context, dir, gitDir string, r state.Resu
 	switch {
 	case len(created) > 0 || len(open) > 0:
 		r.Status = state.Conflict
-	case len(problems) > 0 || hasCode(r.Messages, MsgCaseCollision):
+	case len(problems) > 0 || hasCode(r.Messages, MsgCaseCollision, MsgDeletionsHeld):
 		r.Status = state.Problem
 	default:
 		r.Status = state.Synced
@@ -184,15 +214,9 @@ func (e Engine) commitLocal(ctx context.Context, dir string) ([]state.Message, e
 	if len(changes) == 0 {
 		return nil, nil
 	}
-	lsOut, err := e.run(ctx, dir, "ls-files", "-z")
+	tracked, err := e.trackedFiles(ctx, dir)
 	if err != nil {
 		return nil, err
-	}
-	var tracked []string
-	for _, p := range strings.Split(lsOut, "\x00") {
-		if p != "" {
-			tracked = append(tracked, p)
-		}
 	}
 
 	sel := plan.SelectStageable(changes, tracked, utf16Len(dir))
@@ -200,28 +224,99 @@ func (e Engine) commitLocal(ctx context.Context, dir string) ([]state.Message, e
 	for _, p := range sel.Problems {
 		msgs = append(msgs, state.Message{Code: p.Code, Path: p.Path, Detail: p.Detail})
 	}
-	if len(sel.Stage) > 0 {
-		stdin := strings.Join(sel.Stage, "\x00") + "\x00"
-		if _, err := e.runIn(ctx, dir, stdin, "--literal-pathspecs", "add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"); err != nil {
-			return msgs, err
-		}
-	}
-
-	if _, err := e.run(ctx, dir, "diff", "--cached", "--quiet"); err == nil {
-		return msgs, nil // nothing staged
-	} else if git.ExitCode(err) != 1 {
+	if err := e.stage(ctx, dir, sel.Stage); err != nil {
 		return msgs, err
 	}
-	nsOut, err := e.run(ctx, dir, "diff", "--cached", "--name-status", "-z", "-M")
+
+	// Deletions always go into a commit of their own, so they can be held back (F13).
+	ns, err := e.stagedChanges(ctx, dir)
 	if err != nil {
 		return msgs, err
 	}
-	counts := plan.CountChanges(git.ParseNameStatusZ(nsOut))
-	msg := plan.CommitMessage(counts.Subject(), plan.KindChanges, e.Host, e.Version)
-	if _, err := e.runIn(ctx, dir, msg, "commit", "-q", "--no-verify", "-F", "-"); err != nil {
-		return msgs, err
+	deleted, other := plan.SplitDeletions(ns)
+	if len(deleted) > 0 {
+		if err := e.unstage(ctx, dir, deleted); err != nil {
+			return msgs, err
+		}
 	}
-	return msgs, nil
+	if len(other) > 0 {
+		msg := plan.CommitMessage(plan.CountChanges(other).Subject(), plan.KindChanges, e.Host, e.Version)
+		if _, err := e.runIn(ctx, dir, msg, "commit", "-q", "--no-verify", "-F", "-"); err != nil {
+			return msgs, err
+		}
+	}
+	if len(deleted) == 0 {
+		return msgs, nil
+	}
+	threshold := plan.DeleteThreshold(e.configGet(ctx, dir, "synk.deleteThreshold"))
+	if plan.HoldDeletions(len(deleted), threshold) {
+		msgs = append(msgs, state.Message{Code: MsgDeletionsHeld, Detail: strconv.Itoa(len(deleted))})
+		return msgs, nil
+	}
+	return msgs, e.commitDeletions(ctx, dir, deleted)
+}
+
+// commitDeletions commits the removal of the given (missing) files in a commit of their own.
+func (e Engine) commitDeletions(ctx context.Context, dir string, paths []string) error {
+	if err := e.stage(ctx, dir, paths); err != nil {
+		return err
+	}
+	ns, err := e.stagedChanges(ctx, dir)
+	if err != nil {
+		return err
+	}
+	deleted, _ := plan.SplitDeletions(ns)
+	if len(deleted) == 0 {
+		return nil
+	}
+	msg := plan.CommitMessage(fmt.Sprintf("synk: %d deleted", len(deleted)), plan.KindDeletions, e.Host, e.Version)
+	_, err = e.runIn(ctx, dir, msg, "commit", "-q", "--no-verify", "-F", "-")
+	return err
+}
+
+func (e Engine) trackedFiles(ctx context.Context, dir string) ([]string, error) {
+	out, err := e.run(ctx, dir, "ls-files", "-z")
+	if err != nil {
+		return nil, err
+	}
+	var tracked []string
+	for _, p := range strings.Split(out, "\x00") {
+		if p != "" {
+			tracked = append(tracked, p)
+		}
+	}
+	return tracked, nil
+}
+
+// stage adds the current state of paths (including their removal) to the index.
+func (e Engine) stage(ctx context.Context, dir string, paths []string) error {
+	if len(paths) == 0 {
+		return nil
+	}
+	stdin := strings.Join(paths, "\x00") + "\x00"
+	_, err := e.runIn(ctx, dir, stdin, "--literal-pathspecs", "add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul")
+	return err
+}
+
+// unstage resets the index entries of paths to HEAD; the work tree is not touched.
+func (e Engine) unstage(ctx context.Context, dir string, paths []string) error {
+	stdin := strings.Join(paths, "\x00") + "\x00"
+	_, err := e.runIn(ctx, dir, stdin, "--literal-pathspecs", "reset", "-q", "--pathspec-from-file=-", "--pathspec-file-nul")
+	return err
+}
+
+// stagedChanges lists what is staged relative to HEAD, with rename detection.
+func (e Engine) stagedChanges(ctx context.Context, dir string) ([]git.NameStatus, error) {
+	if _, err := e.run(ctx, dir, "diff", "--cached", "--quiet"); err == nil {
+		return nil, nil
+	} else if git.ExitCode(err) != 1 {
+		return nil, err
+	}
+	out, err := e.run(ctx, dir, "diff", "--cached", "--name-status", "-z", "-M")
+	if err != nil {
+		return nil, err
+	}
+	return git.ParseNameStatusZ(out), nil
 }
 
 // integrate brings local and remote together (fetch, decide, fast-forward or merge).

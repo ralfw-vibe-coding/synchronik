@@ -80,6 +80,28 @@ func TestAddAndSync(t *testing.T) {
 		t.Errorf("conflicts: exit %d, output %q", code, out.String())
 	}
 
+	// Deletions: below the threshold they go through; with threshold 1 they are held.
+	a := env.Attach("anna")
+	a.Git("config", "synk.deleteThreshold", "1")
+	a.Remove("hallo.txt")
+	run(ctx, []string{"--profile", "anna", "sync"}, &out, &errOut)
+	out.Reset()
+	if code := run(ctx, []string{"--profile", "anna", "deletions"}, &out, &errOut); code != 0 ||
+		!strings.Contains(out.String(), "1 pending deletion\n  hallo.txt\n") {
+		t.Errorf("deletions: exit %d, output %q", code, out.String())
+	}
+	out.Reset()
+	if code := run(ctx, []string{"--profile", "anna", "deletions", "--revert"}, &out, &errOut); code != 0 ||
+		!strings.Contains(out.String(), "1 file restored") || !a.Exists("hallo.txt") {
+		t.Errorf("deletions --revert: exit %d, output %q", code, out.String())
+	}
+	a.Remove("hallo.txt")
+	out.Reset()
+	if code := run(ctx, []string{"--profile", "anna", "deletions", "--confirm"}, &out, &errOut); code != 0 ||
+		!strings.Contains(out.String(), "1 deletion confirmed") {
+		t.Errorf("deletions --confirm: exit %d, output %q", code, out.String())
+	}
+
 	// A profile without folders is an error.
 	if code := run(ctx, []string{"--profile", "empty", "sync"}, &out, &errOut); code != 1 {
 		t.Errorf("empty profile: exit %d", code)

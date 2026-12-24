@@ -34,6 +34,10 @@ Commands:
   conflicts [<folder>...]
               List open conflicted copies, grouped by original file. A conflict
               is resolved when its copy is deleted or renamed.
+  deletions [--confirm | --revert] [<folder>...]
+              List deletions held back because too many files were deleted at
+              once. --confirm commits them (the next sync sends them to the
+              server), --revert restores the files.
   version     Show synk and git versions and check requirements
   help        Show this help
 
@@ -67,6 +71,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return cmdSync(ctx, *profile, fs.Args()[1:], stdout, stderr)
 	case "conflicts":
 		return cmdConflicts(ctx, *profile, fs.Args()[1:], stdout, stderr)
+	case "deletions":
+		return cmdDeletions(ctx, *profile, fs.Args()[1:], stdout, stderr)
 	case "version":
 		return cmdVersion(ctx, stdout, stderr)
 	case "help", "-h", "--help":
@@ -227,6 +233,67 @@ func cmdConflicts(ctx context.Context, profile string, args []string, stdout, st
 			fmt.Fprintf(stdout, "  %s\n", o)
 			for _, c := range open[o] {
 				fmt.Fprintf(stdout, "    %s\n", c)
+			}
+		}
+	}
+	return code
+}
+
+func cmdDeletions(ctx context.Context, profile string, args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("synk deletions", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	confirm := fs.Bool("confirm", false, "commit the held-back deletions")
+	revert := fs.Bool("revert", false, "restore the deleted files")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if *confirm && *revert {
+		fmt.Fprintln(stderr, "synk: use either --confirm or --revert")
+		return 2
+	}
+	dirs, err := folders(profile, fs.Args())
+	if err != nil {
+		fmt.Fprintf(stderr, "synk: %v\n", err)
+		return 1
+	}
+	eng := engine.New(git.Git{}, version)
+	code := 0
+	for _, d := range dirs {
+		abs, err := filepath.Abs(d)
+		if err != nil {
+			abs = d
+		}
+		switch {
+		case *confirm:
+			n, err := eng.ConfirmDeletions(ctx, abs)
+			if err != nil {
+				fmt.Fprintf(stderr, "synk: %s: %v\n", abs, err)
+				code = 1
+				continue
+			}
+			fmt.Fprintf(stdout, "%s: %d %s confirmed; the next sync sends %s to the server\n", abs, n, plural(n, "deletion", "deletions"), plural(n, "it", "them"))
+		case *revert:
+			n, err := eng.RevertDeletions(ctx, abs)
+			if err != nil {
+				fmt.Fprintf(stderr, "synk: %s: %v\n", abs, err)
+				code = 1
+				continue
+			}
+			fmt.Fprintf(stdout, "%s: %d %s restored\n", abs, n, plural(n, "file", "files"))
+		default:
+			paths, err := eng.PendingDeletions(ctx, abs)
+			if err != nil {
+				fmt.Fprintf(stderr, "synk: %s: %v\n", abs, err)
+				code = 1
+				continue
+			}
+			if len(paths) == 0 {
+				fmt.Fprintf(stdout, "%s: no pending deletions\n", abs)
+				continue
+			}
+			fmt.Fprintf(stdout, "%s: %d pending %s\n", abs, len(paths), plural(len(paths), "deletion", "deletions"))
+			for _, p := range paths {
+				fmt.Fprintf(stdout, "  %s\n", p)
 			}
 		}
 	}

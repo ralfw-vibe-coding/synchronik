@@ -62,6 +62,8 @@ Stand: 2026-12-24. Anforderungen: [spezifikation.md](spezifikation.md).
 - **Commits von synk** laufen mit `--no-verify`. Hooks anderer Werkzeuge im Repo sollen die automatische Sicherung nicht blockieren.
 - **Zurückgehaltene Dateien** (Namensprobleme) werden nicht gestaged. Alles andere wird trotzdem synchronisiert. Der Durchlauf endet dann mit `problem` und nennt die Dateien.
 - **Pausieren** über `synk.paused=true` in der lokalen Git-Konfiguration.
+- **Ordner prüfen** (MVP-Schritt 5): Vor jedem Durchlauf muss der Ordner existieren und selbst die Wurzel seines Repos sein (`rev-parse --show-toplevel`). Fehlt der Ordner, pausiert der Sync (`folder_missing`, I5). Fehlt nur sein `.git`, würde Git sonst ein umgebendes Repo finden, und synk würde dort committen. Dann endet der Durchlauf mit `not_a_synk_folder`.
+- **Löschungen** (MVP-Schritt 5, F13): Nach dem Stagen liefert `diff --cached -M`, was wirklich gelöscht ist (`D`). Verschiebungen erscheinen als `R` und zählen nicht (A6). Echte Löschungen werden wieder aus dem Index genommen. Alle übrigen Änderungen gehen in den ersten Commit, die Löschungen in einen eigenen (`Synk-Kind: deletions`). Ab der Schwelle (`synk.deleteThreshold` in der lokalen Git-Konfiguration, Standard 50, `0` = nie zurückhalten) bleibt dieser zweite Commit aus. Status `problem`, Meldung `deletions_held` mit der Anzahl. Zurückgehaltene Löschungen brauchen kein Gedächtnis (L4): Es sind die Dateien, die im letzten Commit stehen, im Ordner aber fehlen (`ls-files --deleted`). `synk deletions --confirm` committet sie, `--revert` stellt sie aus dem letzten Commit wieder her. Dabei werden nur fehlende Dateien geschrieben (I2).
 
 ## 3. Sicherheitsinvarianten
 
