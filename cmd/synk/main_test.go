@@ -3,8 +3,11 @@ package main
 import (
 	"bytes"
 	"context"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"synchronik/internal/testenv"
 )
 
 func TestVersionCommand(t *testing.T) {
@@ -25,5 +28,45 @@ func TestUnknownCommand(t *testing.T) {
 	}
 	if !strings.Contains(errOut.String(), `unknown command "bogus"`) {
 		t.Fatalf("stderr: %q", errOut.String())
+	}
+}
+
+// TestAddAndSync drives the CLI end to end against a local bare "server".
+func TestAddAndSync(t *testing.T) {
+	env := testenv.New(t)
+	for _, kv := range env.Git.Env {
+		k, v, _ := strings.Cut(kv, "=")
+		t.Setenv(k, v)
+	}
+	t.Setenv("SYNK_HOME", filepath.Join(env.Root, "synk-home"))
+	ctx := context.Background()
+
+	for _, u := range []string{"anna", "bernd"} {
+		var out, errOut bytes.Buffer
+		args := []string{"--profile", u, "add", "--user-name", u, "--user-email", u + "@example.test", env.Remote, env.Dir(u)}
+		if code := run(ctx, args, &out, &errOut); code != 0 {
+			t.Fatalf("add %s: exit %d: %s", u, code, errOut.String())
+		}
+	}
+	env.Attach("anna").Write("hallo.txt", "hallo\n")
+
+	var out, errOut bytes.Buffer
+	if code := run(ctx, []string{"--profile", "anna", "sync"}, &out, &errOut); code != 0 {
+		t.Fatalf("sync anna: exit %d: %s%s", code, out.String(), errOut.String())
+	}
+	if !strings.Contains(out.String(), ": synced (") {
+		t.Errorf("output: %q", out.String())
+	}
+	out.Reset()
+	if code := run(ctx, []string{"sync", env.Dir("bernd")}, &out, &errOut); code != 0 {
+		t.Fatalf("sync bernd: exit %d: %s%s", code, out.String(), errOut.String())
+	}
+	if got := env.Attach("bernd").Read("hallo.txt"); got != "hallo\n" {
+		t.Errorf("bernd has %q", got)
+	}
+
+	// A profile without folders is an error.
+	if code := run(ctx, []string{"--profile", "empty", "sync"}, &out, &errOut); code != 1 {
+		t.Errorf("empty profile: exit %d", code)
 	}
 }

@@ -26,7 +26,7 @@ Stand: 2026-12-24. Anforderungen: [spezifikation.md](spezifikation.md).
 
 **L3 – Ein Durchlauf ist die Einheit.** `synk sync` führt pro Repo genau einen Durchlauf aus und beendet sich. `synk watch` ist nur eine Schleife, die denselben Durchlauf auslöst, durch Dateiereignisse und einen Taktgeber.
 
-**L4 – Kein Gedächtnis im Arbeitsspeicher.** Ein Durchlauf leitet alles aus dem Zustand auf der Platte ab: Git-Repo, Arbeitsordner, Änderungszeiten der Dateien und eine kleine Statusdatei (`.git/synk/state.json`). Daraus folgt:
+**L4 – Kein Gedächtnis im Arbeitsspeicher.** Ein Durchlauf leitet alles aus dem Zustand auf der Platte ab: Git-Repo, Arbeitsordner, Änderungszeiten der Dateien und eine kleine Statusdatei (`.git/synk/status.json`). Daraus folgt:
 - Ein Abbruch an jeder Stelle ist harmlos. Der nächste Durchlauf erkennt und setzt fort.
 - Die Ruhezeit braucht keinen Timer: Ein Commit erfolgt erst, wenn die jüngste Änderungszeit der geänderten Dateien älter ist als die Ruhezeit.
 
@@ -53,6 +53,15 @@ Stand: 2026-12-24. Anforderungen: [spezifikation.md](spezifikation.md).
 7. Arbeitsordner aktualisieren, dabei offene Dateien zurückstellen
 8. pushen. Bei Ablehnung zurück zu 5 (höchstens 3-mal)
 9. Status schreiben, entsperren
+
+**Umsetzungsdetails** (festgelegt in MVP-Schritt 3):
+- **Sperre:** `.git/synk/lock` wird exklusiv angelegt und enthält PID, Rechnername und Zeit. Veraltet ist sie nur, wenn sie vom selben Rechner stammt und der Prozess nicht mehr läuft. Eine Sperre eines anderen Rechners (z. B. Ordner auf einem Netzlaufwerk) gilt nie als veraltet. Ist der Ordner gesperrt, endet der Durchlauf mit `busy`, ohne die Statusdatei zu überschreiben.
+- **Statusdatei:** `.git/synk/status.json` mit Status, Zeit, Commit und Meldungen (stabile Codes plus Pfad und Detail). Sie wird atomar geschrieben (temporäre Datei, dann umbenennen).
+- **Fetch in privaten Ref:** synk holt nach `refs/synk/incoming/<zweig>`, mit `--refmap=` (leer). Ohne die leere Refmap aktualisiert Git zusätzlich `refs/remotes/origin/<zweig>`. Damit wäre bei umgeschriebener Historie der zuletzt bekannte Stand überschrieben und der Halt nach I6 im nächsten Durchlauf verschwunden (gefunden durch TestA13). `refs/remotes/origin/<zweig>` rückt synk erst vor, nachdem geprüft ist, dass der neue Stand ein Nachfolger ist.
+- **Zusammenführen** ohne Arbeitsordner über `merge-tree --write-tree`, dann `commit-tree` mit beiden Eltern und `merge --ff-only` darauf. Der Arbeitsordner wird nur per Fast-Forward aktualisiert. Git bricht dabei ab, statt nicht gesicherte Dateien zu überschreiben (I2).
+- **Commits von synk** laufen mit `--no-verify`. Hooks anderer Werkzeuge im Repo sollen die automatische Sicherung nicht blockieren.
+- **Zurückgehaltene Dateien** (Namensprobleme) werden nicht gestaged. Alles andere wird trotzdem synchronisiert. Der Durchlauf endet dann mit `problem` und nennt die Dateien.
+- **Pausieren** über `synk.paused=true` in der lokalen Git-Konfiguration.
 
 ## 3. Sicherheitsinvarianten
 

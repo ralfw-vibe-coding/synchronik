@@ -8,8 +8,10 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"synchronik/internal/git"
 )
@@ -23,9 +25,13 @@ type Env struct {
 }
 
 // New creates an empty bare remote with default branch "main".
+//
+// Normally everything lives in a temporary directory that is removed after the test.
+// With SYNK_TEST_KEEP=1 the test world is kept in <repo>/sandbox/tests/<test name>-<time>
+// for inspection (sandbox/ is ignored by git).
 func New(t testing.TB) *Env {
 	t.Helper()
-	root := t.TempDir()
+	root := testRoot(t)
 	globalCfg := filepath.Join(root, "gitconfig")
 	if err := os.WriteFile(globalCfg, []byte(""), 0o644); err != nil {
 		t.Fatal(err)
@@ -44,6 +50,29 @@ func New(t testing.TB) *Env {
 	e.run(root, "config", "--global", "core.autocrlf", "false")
 	e.run(root, "init", "--bare", "-q", e.Remote)
 	return e
+}
+
+func testRoot(t testing.TB) string {
+	if os.Getenv("SYNK_TEST_KEEP") != "1" {
+		return t.TempDir()
+	}
+	_, file, _, _ := runtime.Caller(0)
+	repo := filepath.Join(filepath.Dir(file), "..", "..")
+	name := strings.NewReplacer("/", "_", " ", "_").Replace(t.Name())
+	root := filepath.Join(repo, "sandbox", "tests", name+"-"+time.Now().Format("20060102-150405.000"))
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("test world kept in %s", root)
+	return root
+}
+
+// Dir returns the folder path for a user (root/user), without creating it.
+func (e *Env) Dir(user string) string { return filepath.Join(e.Root, user) }
+
+// Attach wraps an existing folder root/user (e.g. created by synk add) as a Clone.
+func (e *Env) Attach(user string) *Clone {
+	return &Clone{env: e, User: user, Dir: e.Dir(user)}
 }
 
 func (e *Env) run(dir string, args ...string) string {

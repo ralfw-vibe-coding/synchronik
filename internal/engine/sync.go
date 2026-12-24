@@ -1,0 +1,342 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"synchronik/internal/git"
+	"synchronik/internal/plan"
+	"synchronik/internal/state"
+)
+
+// Message codes produced by the sync pass (stable, part of the status interface).
+const (
+	MsgLocked            = "locked"
+	MsgForeignOperation  = "foreign_git_operation"
+	MsgNotOnSyncBranch   = "not_on_sync_branch"
+	MsgPausedByUser      = "paused_by_user"
+	MsgServerUnreachable = "server_unreachable"
+	MsgHistoryRewritten  = "history_rewritten"
+	MsgMergeConflict     = "merge_conflict_unhandled"
+	MsgUpdateBlocked     = "update_blocked"
+	MsgPushRejected      = "push_rejected"
+	MsgGitError          = "git_error"
+)
+
+const maxPushAttempts = 3
+
+// Sync runs one sync pass for the repository in dir (architecture section 2).
+// It never force-pushes, never overwrites uncommitted local changes and stops
+// when in doubt (invariants I1–I7).
+func (e Engine) Sync(ctx context.Context, dir string) state.Result {
+	r := state.Result{Repo: dir, Time: time.Now()}
+
+	gitDirOut, err := e.run(ctx, dir, "rev-parse", "--absolute-git-dir")
+	if err != nil {
+		return fail(r, state.Error, MsgGitError, "", err)
+	}
+	gitDir := strings.TrimSpace(gitDirOut)
+	synkDir := filepath.Join(gitDir, "synk")
+
+	lock, err := state.Acquire(synkDir)
+	if errors.Is(err, state.ErrLocked) {
+		r.Status = state.Busy
+		r.Messages = append(r.Messages, state.Message{Code: MsgLocked})
+		return r // do not overwrite the status of the running pass
+	}
+	if err != nil {
+		return fail(r, state.Error, MsgGitError, "", err)
+	}
+	defer lock.Release()
+
+	r = e.syncLocked(ctx, dir, gitDir, r)
+	_ = state.Save(synkDir, r)
+	return r
+}
+
+func (e Engine) syncLocked(ctx context.Context, dir, gitDir string, r state.Result) state.Result {
+	// Preconditions.
+	if op := foreignOperation(gitDir); op != "" {
+		r.Status = state.Busy
+		r.Messages = append(r.Messages, state.Message{Code: MsgForeignOperation, Detail: op})
+		return r
+	}
+	if e.configGet(ctx, dir, "synk.paused") == "true" {
+		r.Status = state.Paused
+		r.Messages = append(r.Messages, state.Message{Code: MsgPausedByUser})
+		return r
+	}
+	branch := e.configGet(ctx, dir, "synk.branch")
+	current, _ := e.run(ctx, dir, "symbolic-ref", "--short", "-q", "HEAD")
+	current = strings.TrimSpace(current)
+	if branch == "" || current != branch {
+		r.Status = state.Paused
+		r.Messages = append(r.Messages, state.Message{Code: MsgNotOnSyncBranch, Detail: current})
+		return r
+	}
+	for _, kv := range repoSettings() {
+		if e.configGet(ctx, dir, kv[0]) != kv[1] {
+			if _, err := e.run(ctx, dir, "config", kv[0], kv[1]); err != nil {
+				return fail(r, state.Error, MsgGitError, "", err)
+			}
+		}
+	}
+
+	// 1. Commit local changes.
+	problems, err := e.commitLocal(ctx, dir)
+	if err != nil {
+		return fail(r, state.Error, MsgGitError, "", err)
+	}
+	r.Messages = append(r.Messages, problems...)
+
+	// 2.–4. Integrate with the server; retry when a push is rejected because someone was faster.
+	for attempt := 1; ; attempt++ {
+		act, res, done := e.integrate(ctx, dir, branch, r)
+		if done {
+			return res
+		}
+		r = res
+		if act != plan.ActPush && act != plan.ActMerge {
+			break
+		}
+		rejected, err := e.push(ctx, dir, branch)
+		if err != nil {
+			return fail(r, state.Offline, MsgServerUnreachable, "", err)
+		}
+		if !rejected {
+			break
+		}
+		if attempt == maxPushAttempts {
+			r.Status = state.Problem
+			r.Messages = append(r.Messages, state.Message{Code: MsgPushRejected})
+			return e.withHead(ctx, dir, r)
+		}
+	}
+
+	if len(problems) > 0 {
+		r.Status = state.Problem
+	} else {
+		r.Status = state.Synced
+	}
+	return e.withHead(ctx, dir, r)
+}
+
+func (e Engine) withHead(ctx context.Context, dir string, r state.Result) state.Result {
+	r.Head, _ = e.revParse(ctx, dir, "HEAD")
+	return r
+}
+
+func fail(r state.Result, status, code, path string, err error) state.Result {
+	r.Status = status
+	r.Messages = append(r.Messages, state.Message{Code: code, Path: path, Detail: err.Error()})
+	return r
+}
+
+// foreignOperation returns the name of a git operation in progress (L9), or "".
+func foreignOperation(gitDir string) string {
+	for _, name := range []string{"index.lock", "MERGE_HEAD", "rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG"} {
+		if _, err := os.Stat(filepath.Join(gitDir, name)); err == nil {
+			return name
+		}
+	}
+	return ""
+}
+
+// commitLocal stages all acceptable local changes and commits them.
+// It returns messages for changes that were held back.
+func (e Engine) commitLocal(ctx context.Context, dir string) ([]state.Message, error) {
+	out, err := e.run(ctx, dir, "status", "--porcelain=v1", "-z", "--untracked-files=all")
+	if err != nil {
+		return nil, err
+	}
+	changes := git.ParseStatusZ(out)
+	if len(changes) == 0 {
+		return nil, nil
+	}
+	lsOut, err := e.run(ctx, dir, "ls-files", "-z")
+	if err != nil {
+		return nil, err
+	}
+	var tracked []string
+	for _, p := range strings.Split(lsOut, "\x00") {
+		if p != "" {
+			tracked = append(tracked, p)
+		}
+	}
+
+	sel := plan.SelectStageable(changes, tracked, utf16Len(dir))
+	var msgs []state.Message
+	for _, p := range sel.Problems {
+		msgs = append(msgs, state.Message{Code: p.Code, Path: p.Path, Detail: p.Detail})
+	}
+	if len(sel.Stage) > 0 {
+		stdin := strings.Join(sel.Stage, "\x00") + "\x00"
+		if _, err := e.runIn(ctx, dir, stdin, "--literal-pathspecs", "add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"); err != nil {
+			return msgs, err
+		}
+	}
+
+	if _, err := e.run(ctx, dir, "diff", "--cached", "--quiet"); err == nil {
+		return msgs, nil // nothing staged
+	} else if git.ExitCode(err) != 1 {
+		return msgs, err
+	}
+	nsOut, err := e.run(ctx, dir, "diff", "--cached", "--name-status", "-z", "-M")
+	if err != nil {
+		return msgs, err
+	}
+	counts := plan.CountChanges(git.ParseNameStatusZ(nsOut))
+	msg := plan.CommitMessage(counts.Subject(), plan.KindChanges, e.Host, e.Version)
+	if _, err := e.runIn(ctx, dir, msg, "commit", "-q", "--no-verify", "-F", "-"); err != nil {
+		return msgs, err
+	}
+	return msgs, nil
+}
+
+// integrate brings local and remote together (fetch, decide, fast-forward or merge).
+// done=true means the pass ends with res; otherwise act says whether a push is needed.
+func (e Engine) integrate(ctx context.Context, dir, branch string, r state.Result) (act plan.Action, res state.Result, done bool) {
+	remoteRef := "refs/remotes/origin/" + branch
+	incomingRef := "refs/synk/incoming/" + branch
+
+	lsOut, err := e.run(ctx, dir, "ls-remote", "--heads", "origin", "refs/heads/"+branch)
+	if err != nil {
+		return 0, e.withHead(ctx, dir, fail(r, state.Offline, MsgServerUnreachable, "", err)), true
+	}
+	serverHead := ""
+	if f := strings.Fields(lsOut); len(f) > 0 {
+		serverHead = f[0]
+	}
+	oldRemote, err := e.revParse(ctx, dir, remoteRef)
+	if err != nil {
+		return 0, fail(r, state.Error, MsgGitError, "", err), true
+	}
+
+	// Fetch only if the server has something new. Fetch into a private ref first,
+	// so a rewritten remote history never replaces what we know (I6). The empty
+	// --refmap stops git from also updating refs/remotes/origin/* on its own.
+	newRemote := oldRemote
+	if serverHead != "" && serverHead != oldRemote {
+		if _, err := e.run(ctx, dir, "fetch", "-q", "--no-tags", "--refmap=", "origin", "+refs/heads/"+branch+":"+incomingRef); err != nil {
+			return 0, e.withHead(ctx, dir, fail(r, state.Offline, MsgServerUnreachable, "", err)), true
+		}
+		incoming, err := e.revParse(ctx, dir, incomingRef)
+		if err != nil {
+			return 0, fail(r, state.Error, MsgGitError, "", err), true
+		}
+		if oldRemote != "" {
+			ok, err := e.isAncestor(ctx, dir, oldRemote, incoming)
+			if err != nil {
+				return 0, fail(r, state.Error, MsgGitError, "", err), true
+			}
+			if !ok {
+				r.Status = state.HistoryRewritten
+				r.Messages = append(r.Messages, state.Message{Code: MsgHistoryRewritten})
+				return plan.ActHalt, e.withHead(ctx, dir, r), true
+			}
+		}
+		if _, err := e.run(ctx, dir, "update-ref", remoteRef, incoming); err != nil {
+			return 0, fail(r, state.Error, MsgGitError, "", err), true
+		}
+		newRemote = incoming
+	}
+
+	local, err := e.revParse(ctx, dir, "HEAD")
+	if err != nil {
+		return 0, fail(r, state.Error, MsgGitError, "", err), true
+	}
+	rel := plan.Relation{
+		LocalUnborn:         local == "",
+		RemoteExists:        newRemote != "",
+		Same:                local != "" && local == newRemote,
+		HadOldRemote:        oldRemote != "",
+		OldRemoteIsAncestor: true, // checked above against the incoming ref
+	}
+	if serverHead == "" && oldRemote != "" {
+		rel.RemoteExists = false // branch deleted on the server
+	}
+	if local != "" && newRemote != "" && local != newRemote {
+		if rel.LocalBehind, err = e.isAncestor(ctx, dir, local, newRemote); err != nil {
+			return 0, fail(r, state.Error, MsgGitError, "", err), true
+		}
+		if rel.LocalAhead, err = e.isAncestor(ctx, dir, newRemote, local); err != nil {
+			return 0, fail(r, state.Error, MsgGitError, "", err), true
+		}
+	}
+
+	act = plan.DecideIntegration(rel)
+	switch act {
+	case plan.ActHalt:
+		r.Status = state.HistoryRewritten
+		r.Messages = append(r.Messages, state.Message{Code: MsgHistoryRewritten})
+		return act, e.withHead(ctx, dir, r), true
+	case plan.ActFastForward:
+		if _, err := e.run(ctx, dir, "merge", "-q", "--ff-only", remoteRef); err != nil {
+			r.Status = state.Problem
+			r.Messages = append(r.Messages, state.Message{Code: MsgUpdateBlocked, Detail: errText(err)})
+			return act, e.withHead(ctx, dir, r), true
+		}
+	case plan.ActMerge:
+		if res, stop := e.merge(ctx, dir, remoteRef, r); stop {
+			return act, res, true
+		}
+	}
+	return act, r, false
+}
+
+// merge creates a merge commit of HEAD and the remote without touching the work tree
+// first (merge-tree), then moves HEAD to it with a fast-forward.
+func (e Engine) merge(ctx context.Context, dir, remoteRef string, r state.Result) (state.Result, bool) {
+	out, err := e.run(ctx, dir, "merge-tree", "--write-tree", "--allow-unrelated-histories", "HEAD", remoteRef)
+	if err != nil {
+		if git.ExitCode(err) == 1 {
+			// Conflicts: handled by conflicted copies in MVP step 4. Until then: stop safely.
+			r.Status = state.Conflict
+			r.Messages = append(r.Messages, state.Message{Code: MsgMergeConflict})
+			return e.withHead(ctx, dir, r), true
+		}
+		return fail(r, state.Error, MsgGitError, "", err), true
+	}
+	tree := strings.TrimSpace(strings.SplitN(out, "\n", 2)[0])
+	msg := plan.CommitMessage("synk: merge", plan.KindMerge, e.Host, e.Version)
+	commitOut, err := e.runIn(ctx, dir, msg, "commit-tree", tree, "-p", "HEAD", "-p", remoteRef, "-F", "-")
+	if err != nil {
+		return fail(r, state.Error, MsgGitError, "", err), true
+	}
+	commit := strings.TrimSpace(commitOut)
+	if _, err := e.run(ctx, dir, "merge", "-q", "--ff-only", commit); err != nil {
+		r.Status = state.Problem
+		r.Messages = append(r.Messages, state.Message{Code: MsgUpdateBlocked, Detail: errText(err)})
+		return e.withHead(ctx, dir, r), true
+	}
+	return r, false
+}
+
+// push pushes HEAD to the sync branch. rejected=true means someone else pushed first.
+func (e Engine) push(ctx context.Context, dir, branch string) (rejected bool, err error) {
+	_, err = e.run(ctx, dir, "push", "-q", "origin", "HEAD:refs/heads/"+branch)
+	if err == nil {
+		return false, nil
+	}
+	var ge *git.Error
+	if errors.As(err, &ge) {
+		s := ge.Stderr
+		if strings.Contains(s, "rejected") || strings.Contains(s, "non-fast-forward") || strings.Contains(s, "fetch first") {
+			return true, nil
+		}
+	}
+	return false, err
+}
+
+func errText(err error) string {
+	var ge *git.Error
+	if errors.As(err, &ge) {
+		return strings.TrimSpace(ge.Stderr)
+	}
+	return fmt.Sprint(err)
+}

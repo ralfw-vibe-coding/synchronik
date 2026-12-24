@@ -1,0 +1,87 @@
+// Package config stores per-profile settings (architecture section 7).
+// Each profile lives in <base>/profiles/<name>/config.json, where <base> is
+// $SYNK_HOME or <os.UserConfigDir()>/synchronik.
+package config
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+)
+
+// Repo is one synchronized folder.
+type Repo struct {
+	Path   string `json:"path"`   // absolute local folder
+	Remote string `json:"remote"` // remote URL
+}
+
+// Config is the configuration of one profile.
+type Config struct {
+	Repos []Repo `json:"repos"`
+}
+
+// BaseDir returns synk's configuration base directory.
+func BaseDir() (string, error) {
+	if h := os.Getenv("SYNK_HOME"); h != "" {
+		return h, nil
+	}
+	d, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(d, "synchronik"), nil
+}
+
+var profileRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+
+// ProfileDir returns the directory of a profile.
+func ProfileDir(base, profile string) (string, error) {
+	if !profileRe.MatchString(profile) {
+		return "", fmt.Errorf("invalid profile name %q", profile)
+	}
+	return filepath.Join(base, "profiles", profile), nil
+}
+
+// Load reads a profile's config. A missing file yields an empty config.
+func Load(profileDir string) (Config, error) {
+	var c Config
+	b, err := os.ReadFile(filepath.Join(profileDir, "config.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return c, nil
+	}
+	if err != nil {
+		return c, err
+	}
+	err = json.Unmarshal(b, &c)
+	return c, err
+}
+
+// Save writes a profile's config atomically.
+func Save(profileDir string, c Config) error {
+	if err := os.MkdirAll(profileDir, 0o755); err != nil {
+		return err
+	}
+	b, err := json.MarshalIndent(c, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := filepath.Join(profileDir, "config.json.tmp")
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, filepath.Join(profileDir, "config.json"))
+}
+
+// AddRepo adds or updates a repo entry (identified by its path, L9/architecture 7).
+func (c *Config) AddRepo(r Repo) {
+	for i := range c.Repos {
+		if c.Repos[i].Path == r.Path {
+			c.Repos[i] = r
+			return
+		}
+	}
+	c.Repos = append(c.Repos, r)
+}

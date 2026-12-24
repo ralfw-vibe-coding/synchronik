@@ -7,8 +7,13 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"strings"
 
+	"synchronik/internal/config"
+	"synchronik/internal/engine"
 	"synchronik/internal/git"
+	"synchronik/internal/state"
 )
 
 // version is set at build time via -ldflags "-X main.version=…".
@@ -20,11 +25,17 @@ Usage:
   synk [--profile <name>] <command> [arguments]
 
 Commands:
+  add [--user-name <name>] [--user-email <email>] <url> <folder>
+              Clone a repository into a new, empty folder and register it
+  sync [<folder>...]
+              Run one sync pass for the given folders, or for all registered
+              folders of the profile. Exit code 0 only if all are synced.
   version     Show synk and git versions and check requirements
   help        Show this help
 
 Environment:
   SYNK_PROFILE   Profile to use (default "default")
+  SYNK_HOME      Configuration directory (default: OS user config dir/synchronik)
 `
 
 func main() {
@@ -40,13 +51,16 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	_ = profile // used by upcoming commands
 
 	if fs.NArg() == 0 {
 		fmt.Fprint(stderr, usage)
 		return 2
 	}
 	switch cmd := fs.Arg(0); cmd {
+	case "add":
+		return cmdAdd(ctx, *profile, fs.Args()[1:], stdout, stderr)
+	case "sync":
+		return cmdSync(ctx, *profile, fs.Args()[1:], stdout, stderr)
 	case "version":
 		return cmdVersion(ctx, stdout, stderr)
 	case "help", "-h", "--help":
@@ -71,6 +85,132 @@ func cmdVersion(ctx context.Context, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintf(stdout, "git %s (ok)\n", v)
 	return 0
+}
+
+func cmdAdd(ctx context.Context, profile string, args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("synk add", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	userName := fs.String("user-name", "", "author name for commits in this folder")
+	userEmail := fs.String("user-email", "", "author email for commits in this folder")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if fs.NArg() != 2 {
+		fmt.Fprintln(stderr, "usage: synk add [--user-name <name>] [--user-email <email>] <url> <folder>")
+		return 2
+	}
+	profDir, err := profileDir(profile)
+	if err != nil {
+		fmt.Fprintf(stderr, "synk: %v\n", err)
+		return 1
+	}
+	if err := checkGit(ctx); err != nil {
+		fmt.Fprintf(stderr, "synk: %v\n", err)
+		return 1
+	}
+	remote := fs.Arg(0)
+	if _, err := os.Stat(remote); err == nil { // a local path, not a URL
+		if abs, err := filepath.Abs(remote); err == nil {
+			remote = abs
+		}
+	}
+	dir, err := engine.New(git.Git{}, version).Add(ctx, engine.AddOptions{
+		Remote: remote, Dir: fs.Arg(1), Profile: profile,
+		UserName: *userName, UserEmail: *userEmail,
+	})
+	if err != nil {
+		fmt.Fprintf(stderr, "synk: add failed: %v\n", err)
+		return 1
+	}
+	cfg, err := config.Load(profDir)
+	if err == nil {
+		cfg.AddRepo(config.Repo{Path: dir, Remote: remote})
+		err = config.Save(profDir, cfg)
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "synk: cloned to %s, but could not register it in profile %q: %v\n", dir, profile, err)
+		return 1
+	}
+	fmt.Fprintf(stdout, "added %s (profile %q)\n", dir, profile)
+	return 0
+}
+
+func cmdSync(ctx context.Context, profile string, args []string, stdout, stderr io.Writer) int {
+	dirs := args
+	if len(dirs) == 0 {
+		profDir, err := profileDir(profile)
+		if err != nil {
+			fmt.Fprintf(stderr, "synk: %v\n", err)
+			return 1
+		}
+		cfg, err := config.Load(profDir)
+		if err != nil {
+			fmt.Fprintf(stderr, "synk: %v\n", err)
+			return 1
+		}
+		for _, r := range cfg.Repos {
+			dirs = append(dirs, r.Path)
+		}
+		if len(dirs) == 0 {
+			fmt.Fprintf(stderr, "synk: no folders registered in profile %q; use \"synk add\"\n", profile)
+			return 1
+		}
+	}
+	if err := checkGit(ctx); err != nil {
+		fmt.Fprintf(stderr, "synk: %v\n", err)
+		return 1
+	}
+	eng := engine.New(git.Git{}, version)
+	code := 0
+	for _, d := range dirs {
+		abs, err := filepath.Abs(d)
+		if err != nil {
+			abs = d
+		}
+		r := eng.Sync(ctx, abs)
+		printResult(stdout, abs, r)
+		if r.Status != state.Synced {
+			code = 1
+		}
+	}
+	return code
+}
+
+func printResult(w io.Writer, dir string, r state.Result) {
+	line := dir + ": " + r.Status
+	if r.Head != "" && len(r.Head) >= 7 {
+		line += " (" + r.Head[:7] + ")"
+	}
+	fmt.Fprintln(w, line)
+	for _, m := range r.Messages {
+		parts := []string{m.Code}
+		if m.Path != "" {
+			parts = append(parts, m.Path)
+		}
+		if m.Detail != "" {
+			parts = append(parts, strings.TrimSpace(m.Detail))
+		}
+		fmt.Fprintln(w, "  "+strings.Join(parts, ": "))
+	}
+}
+
+func profileDir(profile string) (string, error) {
+	base, err := config.BaseDir()
+	if err != nil {
+		return "", err
+	}
+	return config.ProfileDir(base, profile)
+}
+
+func checkGit(ctx context.Context) error {
+	v, err := git.Git{}.Version(ctx)
+	if err != nil {
+		return fmt.Errorf("git not found or not working: %v", err)
+	}
+	if !v.AtLeast(git.MinVersion) {
+		return fmt.Errorf("git %s is too old, %s or newer required", v, git.MinVersion)
+	}
+	return nil
 }
 
 func envOr(key, def string) string {

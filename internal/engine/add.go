@@ -1,0 +1,91 @@
+package engine
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"synchronik/internal/plan"
+)
+
+// AddOptions configure "synk add".
+type AddOptions struct {
+	Remote    string // remote URL (or local path in tests)
+	Dir       string // local folder; must not exist or be empty
+	Profile   string // profile that owns the folder
+	UserName  string // commit author name (later: from the GitLab account)
+	UserEmail string // commit author email
+}
+
+// Add clones a repository into a folder and prepares it for synchronization.
+// It returns the absolute folder path.
+func (e Engine) Add(ctx context.Context, o AddOptions) (string, error) {
+	dir, err := filepath.Abs(o.Dir)
+	if err != nil {
+		return "", err
+	}
+	nonEmpty, err := pathExistsNonEmpty(dir)
+	if err != nil {
+		return "", err
+	}
+	if nonEmpty {
+		return "", fmt.Errorf("folder %s exists and is not empty", dir)
+	}
+	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
+		return "", err
+	}
+	// Clone from the current directory, so relative remote paths work.
+	if _, err := e.run(ctx, "", "clone", "-q", "--", o.Remote, dir); err != nil {
+		return "", err
+	}
+
+	settings := repoSettings()
+	settings = append(settings, [2]string{"synk.profile", o.Profile})
+	if o.UserName != "" {
+		settings = append(settings, [2]string{"user.name", o.UserName})
+	}
+	if o.UserEmail != "" {
+		settings = append(settings, [2]string{"user.email", o.UserEmail})
+	}
+	for _, kv := range settings {
+		if _, err := e.run(ctx, dir, "config", kv[0], kv[1]); err != nil {
+			return "", err
+		}
+	}
+
+	// The branch to synchronize: the remote's default branch, or the initial branch of an empty clone.
+	branch, err := e.run(ctx, dir, "symbolic-ref", "--short", "HEAD")
+	if err != nil {
+		return "", err
+	}
+	if _, err := e.run(ctx, dir, "config", "synk.branch", strings.TrimSpace(branch)); err != nil {
+		return "", err
+	}
+
+	if err := e.writeExcludes(ctx, dir); err != nil {
+		return "", err
+	}
+	return dir, nil
+}
+
+func (e Engine) writeExcludes(ctx context.Context, dir string) error {
+	out, err := e.run(ctx, dir, "rev-parse", "--absolute-git-dir")
+	if err != nil {
+		return err
+	}
+	p := filepath.Join(strings.TrimSpace(out), "info", "exclude")
+	old, err := os.ReadFile(p)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	updated := plan.UpsertManagedBlock(string(old), plan.ExcludeBlock())
+	if updated == string(old) {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(p, []byte(updated), 0o644)
+}
