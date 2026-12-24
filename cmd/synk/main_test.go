@@ -65,6 +65,21 @@ func TestAddAndSync(t *testing.T) {
 		t.Errorf("bernd has %q", got)
 	}
 
+	// A conflict, listed by "synk conflicts".
+	env.Attach("anna").Write("hallo.txt", "anna\n")
+	env.Attach("bernd").Write("hallo.txt", "bernd\n")
+	run(ctx, []string{"--profile", "anna", "sync"}, &out, &errOut)
+	out.Reset()
+	if code := run(ctx, []string{"--profile", "bernd", "sync"}, &out, &errOut); code != 1 || !strings.Contains(out.String(), ": conflict (") ||
+		!strings.Contains(out.String(), "conflict_copy_created: hallo.txt: hallo (conflict ") {
+		t.Errorf("sync with conflict: exit %d, output %q", code, out.String())
+	}
+	out.Reset()
+	if code := run(ctx, []string{"--profile", "bernd", "conflicts"}, &out, &errOut); code != 0 ||
+		!strings.Contains(out.String(), "1 open conflicted copy\n  hallo.txt\n    hallo (conflict ") {
+		t.Errorf("conflicts: exit %d, output %q", code, out.String())
+	}
+
 	// A profile without folders is an error.
 	if code := run(ctx, []string{"--profile", "empty", "sync"}, &out, &errOut); code != 1 {
 		t.Errorf("empty profile: exit %d", code)

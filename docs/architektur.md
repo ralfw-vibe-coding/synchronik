@@ -211,7 +211,8 @@ Schema: `<Name> (conflict <JJJJ-MM-TT> <hh-mm-ss> <benutzer>)<.Endung>`
 - **Benutzer:** GitLab-Benutzername dessen, der die Fassung **in der Kopie** gespeichert hat (Autor dieses Commits). Der Benutzername ist eindeutig, auch bei zwei Annas.
 - **Immer `conflict`**, unabhängig von der Sprache: Das ist eine technische Benennung, keine Übersetzung.
 - **Position:** vor der Endung, damit die Datei weiter mit dem richtigen Programm aufgeht.
-- **Eindeutigkeit:** Gibt es den Namen trotzdem schon, wird ` 2`, ` 3` … angehängt.
+- **Eindeutigkeit:** Gibt es den Namen trotzdem schon (auch bis auf Groß/Klein oder als Ordner), kommt ` 2`, ` 3` … in die Klammer: `abc (conflict 2026-12-24 21-20-32 bernd 2).docx`.
+- **Benutzer im MVP:** Bis zur GitLab-Anmeldung (Schritt 9) steht dort der Autorname des Commits (`user.name`). Zeichen, die in Dateinamen verboten sind, sowie Klammern werden durch `_` ersetzt.
 - Der vollständige Name und die Details stehen in der Meldung im Status.
 
 ### 6.5 Mehrere Konflikte und Sonderfälle
@@ -232,6 +233,13 @@ Grundregel bleibt: Pro Datei behält die Fassung, die zuerst auf dem Server war,
 | Text teilweise zusammenführbar | alles oder nichts pro Datei: Bleibt auch nur eine Stelle strittig, wird die ganze Fassung zur Kopie |
 
 **Viele Konflikte auf einmal** (z. B. nach langer Offline-Zeit): Kopien werden trotzdem angelegt, denn Sicherheit geht vor Ordnung. Der Nutzer erhält eine zusammengefasste Meldung statt vieler einzelner.
+
+**Umsetzung** (MVP-Schritt 4):
+- `merge-tree --write-tree -z --no-messages` liefert den zusammengeführten Baum und pro strittigem Pfad die Stufen 1 (Basis), 2 (lokal) und 3 (Server). Die Entscheidung trifft die reine Funktion `plan.ResolveConflicts`: Stufe 2 und 3 → Server-Fassung unter dem Namen, lokale als Kopie. Nur eine Stufe → Änderung gewinnt. Eine Fassung, die Git beiseitegelegt hat (`name~zweig`, Datei gegen Ordner), wird zur Kopie unter dem ursprünglichen Namen.
+- Der konfliktfreie Baum entsteht in einem privaten Index (`.git/synk/merge-index`). Der Index des Nutzers und der Arbeitsordner bleiben unberührt, bis der fertige Merge-Commit per Fast-Forward übernommen wird.
+- **Groß/Klein-Kollisionen** (A18) meldet Git nicht als Konflikt. synk prüft deshalb jeden zusammengeführten Baum mit `names.Collisions`: Die Datei, die auf dem Server liegt, behält den Namen, die andere wird zur Kopie. Kollisionen von Ordnern werden im MVP nur gemeldet (`case_collision`).
+- **Offene Konflikte** erkennt synk ohne eigenes Gedächtnis (L4) am Namensmuster der Kopien im aktuellen Stand. Solange es welche gibt, ist der Status `conflict`. „Ändern gegen Löschen“ ist nur ein Hinweis (`modified_file_kept`), der Status bleibt `synced`.
+- Meldungscodes: `conflict_copy_created` (Pfad = Original, Detail = Kopie), `conflict_copy_open` (Pfad = Kopie, Detail = Original), `modified_file_kept`, `case_collision`.
 
 **Überblick:** `synk conflicts` (und später die GUI) listet alle offenen Kopien, gruppiert nach Originaldatei. Erledigt ist ein Konflikt, sobald die Kopie gelöscht oder umbenannt wurde.
 

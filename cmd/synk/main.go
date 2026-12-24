@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"synchronik/internal/config"
@@ -30,6 +31,9 @@ Commands:
   sync [<folder>...]
               Run one sync pass for the given folders, or for all registered
               folders of the profile. Exit code 0 only if all are synced.
+  conflicts [<folder>...]
+              List open conflicted copies, grouped by original file. A conflict
+              is resolved when its copy is deleted or renamed.
   version     Show synk and git versions and check requirements
   help        Show this help
 
@@ -61,6 +65,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return cmdAdd(ctx, *profile, fs.Args()[1:], stdout, stderr)
 	case "sync":
 		return cmdSync(ctx, *profile, fs.Args()[1:], stdout, stderr)
+	case "conflicts":
+		return cmdConflicts(ctx, *profile, fs.Args()[1:], stdout, stderr)
 	case "version":
 		return cmdVersion(ctx, stdout, stderr)
 	case "help", "-h", "--help":
@@ -135,26 +141,34 @@ func cmdAdd(ctx context.Context, profile string, args []string, stdout, stderr i
 	return 0
 }
 
-func cmdSync(ctx context.Context, profile string, args []string, stdout, stderr io.Writer) int {
-	dirs := args
+// folders returns the folders given on the command line, or all folders of the profile.
+func folders(profile string, args []string) ([]string, error) {
+	if len(args) > 0 {
+		return args, nil
+	}
+	profDir, err := profileDir(profile)
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := config.Load(profDir)
+	if err != nil {
+		return nil, err
+	}
+	var dirs []string
+	for _, r := range cfg.Repos {
+		dirs = append(dirs, r.Path)
+	}
 	if len(dirs) == 0 {
-		profDir, err := profileDir(profile)
-		if err != nil {
-			fmt.Fprintf(stderr, "synk: %v\n", err)
-			return 1
-		}
-		cfg, err := config.Load(profDir)
-		if err != nil {
-			fmt.Fprintf(stderr, "synk: %v\n", err)
-			return 1
-		}
-		for _, r := range cfg.Repos {
-			dirs = append(dirs, r.Path)
-		}
-		if len(dirs) == 0 {
-			fmt.Fprintf(stderr, "synk: no folders registered in profile %q; use \"synk add\"\n", profile)
-			return 1
-		}
+		return nil, fmt.Errorf("no folders registered in profile %q; use \"synk add\"", profile)
+	}
+	return dirs, nil
+}
+
+func cmdSync(ctx context.Context, profile string, args []string, stdout, stderr io.Writer) int {
+	dirs, err := folders(profile, args)
+	if err != nil {
+		fmt.Fprintf(stderr, "synk: %v\n", err)
+		return 1
 	}
 	if err := checkGit(ctx); err != nil {
 		fmt.Fprintf(stderr, "synk: %v\n", err)
@@ -174,6 +188,56 @@ func cmdSync(ctx context.Context, profile string, args []string, stdout, stderr 
 		}
 	}
 	return code
+}
+
+func cmdConflicts(ctx context.Context, profile string, args []string, stdout, stderr io.Writer) int {
+	dirs, err := folders(profile, args)
+	if err != nil {
+		fmt.Fprintf(stderr, "synk: %v\n", err)
+		return 1
+	}
+	eng := engine.New(git.Git{}, version)
+	code := 0
+	for _, d := range dirs {
+		abs, err := filepath.Abs(d)
+		if err != nil {
+			abs = d
+		}
+		open, err := eng.Conflicts(ctx, abs)
+		if err != nil {
+			fmt.Fprintf(stderr, "synk: %s: %v\n", abs, err)
+			code = 1
+			continue
+		}
+		n := 0
+		for _, c := range open {
+			n += len(c)
+		}
+		if n == 0 {
+			fmt.Fprintf(stdout, "%s: no open conflicts\n", abs)
+			continue
+		}
+		fmt.Fprintf(stdout, "%s: %d open conflicted %s\n", abs, n, plural(n, "copy", "copies"))
+		origs := make([]string, 0, len(open))
+		for o := range open {
+			origs = append(origs, o)
+		}
+		sort.Strings(origs)
+		for _, o := range origs {
+			fmt.Fprintf(stdout, "  %s\n", o)
+			for _, c := range open[o] {
+				fmt.Fprintf(stdout, "    %s\n", c)
+			}
+		}
+	}
+	return code
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
 }
 
 func printResult(w io.Writer, dir string, r state.Result) {

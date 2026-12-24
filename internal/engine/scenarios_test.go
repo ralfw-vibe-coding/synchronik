@@ -336,23 +336,3 @@ func TestA22_OtherBranchPauses(t *testing.T) {
 		t.Errorf("messages %+v", r.Messages)
 	}
 }
-
-// Until conflicted copies exist (step 4), a real conflict must stop safely without data loss.
-func TestStep3_ConflictStopsSafely(t *testing.T) {
-	w := newWorld(t)
-	a, b := w.add("anna"), w.add("bernd")
-	a.Write("x.txt", "original\n")
-	w.sync(a, state.Synced)
-	w.sync(b, state.Synced)
-
-	a.Write("x.txt", "anna\n")
-	b.Write("x.txt", "bernd\n")
-	w.sync(a, state.Synced)
-	w.sync(b, state.Conflict)
-	if b.Read("x.txt") != "bernd\n" {
-		t.Error("bernd's version must be untouched")
-	}
-	if st := b.Git("status", "--porcelain"); st != "" {
-		t.Errorf("bernd's change must be committed locally, status:\n%s", st)
-	}
-}

@@ -22,7 +22,6 @@ const (
 	MsgPausedByUser      = "paused_by_user"
 	MsgServerUnreachable = "server_unreachable"
 	MsgHistoryRewritten  = "history_rewritten"
-	MsgMergeConflict     = "merge_conflict_unhandled"
 	MsgUpdateBlocked     = "update_blocked"
 	MsgPushRejected      = "push_rejected"
 	MsgGitError          = "git_error"
@@ -118,12 +117,39 @@ func (e Engine) syncLocked(ctx context.Context, dir, gitDir string, r state.Resu
 		}
 	}
 
-	if len(problems) > 0 {
+	// Open conflicted copies keep the status at "conflict" until the user deletes or renames them.
+	var created []state.Message
+	for _, m := range r.Messages {
+		if m.Code == MsgConflictCopyCreated {
+			created = append(created, m)
+		}
+	}
+	open, err := e.openConflicts(ctx, dir, created)
+	if err != nil {
+		return fail(r, state.Error, MsgGitError, "", err)
+	}
+	r.Messages = append(r.Messages, open...)
+
+	switch {
+	case len(created) > 0 || len(open) > 0:
+		r.Status = state.Conflict
+	case len(problems) > 0 || hasCode(r.Messages, MsgCaseCollision):
 		r.Status = state.Problem
-	} else {
+	default:
 		r.Status = state.Synced
 	}
 	return e.withHead(ctx, dir, r)
+}
+
+func hasCode(msgs []state.Message, codes ...string) bool {
+	for _, m := range msgs {
+		for _, c := range codes {
+			if m.Code == c {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (e Engine) withHead(ctx context.Context, dir string, r state.Result) state.Result {
@@ -282,29 +308,41 @@ func (e Engine) integrate(ctx context.Context, dir, branch string, r state.Resul
 			return act, e.withHead(ctx, dir, r), true
 		}
 	case plan.ActMerge:
-		if res, stop := e.merge(ctx, dir, remoteRef, r); stop {
+		res, stop := e.merge(ctx, dir, remoteRef, r)
+		if stop {
 			return act, res, true
 		}
+		r = res
 	}
 	return act, r, false
 }
 
 // merge creates a merge commit of HEAD and the remote without touching the work tree
-// first (merge-tree), then moves HEAD to it with a fast-forward.
+// first (merge-tree), resolving conflicts into conflicted copies, then moves HEAD to it
+// with a fast-forward. Git refuses the fast-forward rather than overwrite unsaved files (I2).
 func (e Engine) merge(ctx context.Context, dir, remoteRef string, r state.Result) (state.Result, bool) {
-	out, err := e.run(ctx, dir, "merge-tree", "--write-tree", "--allow-unrelated-histories", "HEAD", remoteRef)
+	gitDir, err := e.run(ctx, dir, "rev-parse", "--absolute-git-dir")
 	if err != nil {
-		if git.ExitCode(err) == 1 {
-			// Conflicts: handled by conflicted copies in MVP step 4. Until then: stop safely.
-			r.Status = state.Conflict
-			r.Messages = append(r.Messages, state.Message{Code: MsgMergeConflict})
-			return e.withHead(ctx, dir, r), true
-		}
 		return fail(r, state.Error, MsgGitError, "", err), true
 	}
-	tree := strings.TrimSpace(strings.SplitN(out, "\n", 2)[0])
-	msg := plan.CommitMessage("synk: merge", plan.KindMerge, e.Host, e.Version)
-	commitOut, err := e.runIn(ctx, dir, msg, "commit-tree", tree, "-p", "HEAD", "-p", remoteRef, "-F", "-")
+	m, err := e.resolveMerge(ctx, dir, strings.TrimSpace(gitDir), "HEAD", remoteRef)
+	if err != nil {
+		return fail(r, state.Error, MsgGitError, "", err), true
+	}
+	r.Messages = append(r.Messages, m.copies...)
+	r.Messages = append(r.Messages, m.messages...)
+
+	var msg string
+	if n := len(m.copies); n > 0 {
+		subject := "synk: merge, 1 conflict copy"
+		if n > 1 {
+			subject = fmt.Sprintf("synk: merge, %d conflict copies", n)
+		}
+		msg = plan.CommitMessage(subject, plan.KindConflict, e.Host, e.Version, fmt.Sprintf("Synk-Conflicts: %d", n))
+	} else {
+		msg = plan.CommitMessage("synk: merge", plan.KindMerge, e.Host, e.Version)
+	}
+	commitOut, err := e.runIn(ctx, dir, msg, "commit-tree", m.tree, "-p", "HEAD", "-p", remoteRef, "-F", "-")
 	if err != nil {
 		return fail(r, state.Error, MsgGitError, "", err), true
 	}
