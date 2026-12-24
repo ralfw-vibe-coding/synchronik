@@ -132,3 +132,8 @@ func (c *Clone) Head() string {
 	c.env.t.Helper()
 	return strings.TrimSpace(c.Git("rev-parse", "HEAD"))
 }
+
+// TryGit runs a git command in the clone and returns output and error (no test failure).
+func (c *Clone) TryGit(args ...string) (string, error) {
+	return c.env.Git.Run(context.Background(), c.Dir, args...)
+}

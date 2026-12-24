@@ -104,6 +104,10 @@ Diese Einstellungen setzt `synk add` lokal im Repo und prüft sie bei jedem Durc
 | `pull.*`, `rebase.*` | nicht genutzt | synk führt selbst zusammen |
 | `fetch.prune` | `true` | aufräumen |
 
+### 6.0 Ausschlüsse
+
+Die Ausschlussmuster (F9) schreibt synk als markierten Block in **`.git/info/exclude`** jedes Klons, nicht in eine gemeinsame `.gitignore`. Damit ignoriert Git selbst diese Dateien, auch für andere Git-Werkzeuge im selben Ordner (L9). Nutzer können den Block nicht versehentlich ändern, und das Repo enthält keine synk-spezifische Datei. Die Muster stehen in `internal/plan/excludes.go`.
+
 ### 6.1 LFS-Regeln
 
 **Grundsatz: Alles ist binär und geht über LFS, außer bekannten Textformaten.** Eine Liste von Textformaten ist kurz und überschaubar. Eine Liste aller Binärformate wäre nie vollständig. Dateien ohne Endung und mit unbekannter Endung landen damit automatisch in LFS, auch `.JPG` oder exotische Formate.

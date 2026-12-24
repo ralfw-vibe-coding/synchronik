@@ -45,7 +45,7 @@ Die Skripte laden Go und Git LFS nur von den offiziellen Quellen (go.dev bzw. Gi
 1. **Git** prüfen: `git version`. Fehlt Git oder ist es älter als 2.38: `xcode-select --install` ausführen (öffnet einen Installationsdialog) oder Git über Homebrew installieren.
 2. **Repository holen:**
    ```
-   git clone <repo-url> synchronik
+   git clone https://github.com/ralfw-vibe-coding/synchronik.git
    cd synchronik
    ```
 3. **Bauen und installieren:**
@@ -66,7 +66,7 @@ Linux funktioniert genauso (Git über den Paketmanager installieren).
    oder den Installer von git-scm.com mit „Nur für mich installieren“.
 2. **Repository holen** (in PowerShell):
    ```
-   git clone <repo-url> synchronik
+   git clone https://github.com/ralfw-vibe-coding/synchronik.git
    cd synchronik
    ```
 3. **Bauen und installieren:**
@@ -81,7 +81,7 @@ Linux funktioniert genauso (Git über den Paketmanager installieren).
 
 Der einfachste Weg für alle, die einen KI-Assistenten mit Terminalzugriff nutzen (z. B. Claude Code):
 
-> *„Klone https://… und baue und installiere synk lokal.“*
+> *„Klone https://github.com/ralfw-vibe-coding/synchronik und baue und installiere synk lokal.“*
 
 Der Assistent findet im README den Verweis auf die Skripte und diese Anleitung und führt sie aus. Rückfragen kommen nur, wenn etwas fehlt, das das Skript nicht selbst installieren kann (Git).
 

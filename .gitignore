@@ -15,3 +15,6 @@ Thumbs.db
 .idea/
 .vscode/
 *.swp
+
+# Editor version history files
+*.md.commits.json
