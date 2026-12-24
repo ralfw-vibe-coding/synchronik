@@ -1,0 +1,17 @@
+# Build output
+/dist/
+/bin/
+/synk
+/synk.exe
+
+# Test and coverage artifacts
+*.test
+*.out
+coverage.*
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp

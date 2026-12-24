@@ -1,0 +1,275 @@
+# Synchronik – Architekturleitlinien
+
+Stand: 2026-12-24. Anforderungen: [spezifikation.md](spezifikation.md).
+
+## 1. Grundaufbau
+
+```
+┌──────────────────────┐
+│ GUI (später)         │  Symbol in Menüleiste/Taskleiste, Assistenten, Zeitleiste
+└─────────┬────────────┘
+          │ ruft CLI auf / liest status --json  (später ggf. lokale IPC)
+┌─────────▼────────────┐
+│ synk (Go)         │  Sync-Engine: die gesamte Logik
+└─────────┬────────────┘
+          │ startet Prozesse
+┌─────────▼────────────┐
+│ git, git-lfs         │  echtes Git, keine Bibliothek
+└──────────────────────┘
+```
+
+**L1 – Die Engine ist das Produkt.** Die gesamte Logik steckt im CLI `synk`. Die GUI zeigt nur an und löst Befehle aus. Alles, was die GUI kann, geht auch per Kommandozeile.
+
+**L2 – Echtes Git als Prozess.** Git und Git LFS werden als externe Programme aufgerufen. Keine Git-Bibliothek (go-git, libgit2) für schreibende Operationen, weil partieller Clone, Sparse Checkout, LFS und `merge-tree` dort fehlen oder unvollständig sind. Mindestversion: **Git 2.38** (`merge-tree --write-tree`). Alle Git-Aufrufe laufen über ein einziges Paket (`internal/git`).
+
+## 2. Der Sync-Durchlauf
+
+**L3 – Ein Durchlauf ist die Einheit.** `synk sync` führt pro Repo genau einen Durchlauf aus und beendet sich. `synk watch` ist nur eine Schleife, die denselben Durchlauf auslöst, durch Dateiereignisse und einen Taktgeber.
+
+**L4 – Kein Gedächtnis im Arbeitsspeicher.** Ein Durchlauf leitet alles aus dem Zustand auf der Platte ab: Git-Repo, Arbeitsordner, Änderungszeiten der Dateien und eine kleine Statusdatei (`.git/synk/state.json`). Daraus folgt:
+- Ein Abbruch an jeder Stelle ist harmlos. Der nächste Durchlauf erkennt und setzt fort.
+- Die Ruhezeit braucht keinen Timer: Ein Commit erfolgt erst, wenn die jüngste Änderungszeit der geänderten Dateien älter ist als die Ruhezeit.
+
+**L5 – Idempotent.** Zwei Durchläufe hintereinander ohne äußere Änderung bewirken beim zweiten nichts.
+
+**L6 – Ein Durchlauf pro Repo gleichzeitig.** Gesichert über eine Sperrdatei (`.git/synk/lock`) mit Erkennung veralteter Sperren.
+
+**L9 – Synk ist nicht allein im Repo.** KI-Agenten, Obsidian Git oder Entwickler dürfen im selben Ordner mit Git arbeiten. Daraus folgt:
+- **Fremde Commits sind gültige Arbeit.** Lokale Commits, die nicht von synk stammen, werden unverändert gepusht und beim Zusammenführen wie eigene behandelt. synk schreibt nie fremde Commits um (kein Rebase, kein Squash).
+- **Fremde Vorgänge abwarten.** Gibt es `.git/index.lock` oder läuft ein Merge, Rebase, Cherry-Pick oder Revert, beendet synk den Durchlauf ohne Änderung und versucht es später. Fremde Sperren werden nie gelöscht. Eine Ausnahme sind veraltete Sperren, die nachweislich keinem laufenden Prozess gehören. Sie werden nur gemeldet.
+- **Zweig respektieren.** synk wechselt nie selbst den Zweig. Es synchronisiert den aktiven Zweig. Im MVP heißt das: Ist nicht der Standardzweig aktiv, pausiert der Sync mit Hinweis. Ab F25 wird jeder aktive Zweig synchronisiert, für den es einen Zweig auf dem Server gibt.
+- **Worktrees** (`git worktree`) sind der empfohlene Weg für Agenten, parallel zu arbeiten (siehe [ki-arbeit.md](ki-arbeit.md)). Sie teilen sich das Git-Verzeichnis mit dem Ordner, haben aber eigenen Arbeitsordner, eigenen Index und eigenen Zweig. synk verwaltet sie nicht, ihre Zweige erreichen den Server über den Agenten selbst (später optional über F33). Fehlende Inhalte (partieller Clone, LFS) laden Worktrees bei Bedarf nach, über den Credential-Helper von synk.
+- **Verschachtelte Repos und Worktrees werden nie gesichert.** Jeder Unterordner mit eigenem `.git` (Verzeichnis oder Datei) wird übersprungen und gemeldet. Worktrees gehören außerhalb des synchronisierten Ordners.
+- **Ruhezeit gilt auch für fremde Änderungen:** Was ein Agent schreibt, aber nicht selbst committet, sichert synk nach der Ruhezeit wie Änderungen eines Menschen.
+- **Erkennbar:** Commits von synk tragen den Trailer `Synk-Kind`. So unterscheiden Zeitleiste und Auswertungen zwischen automatischen Sicherungen und bewussten Commits.
+
+**Ablauf:**
+1. sperren
+2. Vorbedingungen prüfen (Ordner da, nicht pausiert, kein unterbrochener Git-Vorgang)
+3. lokale Änderungen ermitteln und filtern (Ausschlüsse, Ruhezeit, offene Dateien, Namen, Größe, Massenlöschung)
+4. Änderungen committen. Löschungen in einem eigenen Commit, damit sie getrennt zurückgehalten werden können
+5. Stand auf dem Server per `ls-remote` prüfen, nur bei Änderung `fetch`
+6. probeweise zusammenführen (`merge-tree --write-tree`). Sauber: übernehmen. Konflikt: Konfliktkopien anlegen, dann übernehmen
+7. Arbeitsordner aktualisieren, dabei offene Dateien zurückstellen
+8. pushen. Bei Ablehnung zurück zu 5 (höchstens 3-mal)
+9. Status schreiben, entsperren
+
+## 3. Sicherheitsinvarianten
+
+Diese Regeln gelten ausnahmslos. Jede ist durch Tests abgesichert.
+
+- **I1** Nie `push --force`, auch nicht `--force-with-lease`.
+- **I2** Nie eine nicht committete lokale Änderung überschreiben. Erst committen, dann zusammenführen.
+- **I3** Nie `reset --hard`, `checkout -f` oder `clean` auf Dateien, deren Inhalt nicht in einem Commit gesichert ist.
+- **I4** Konflikte erzeugen immer eine Konfliktkopie. Keine Konfliktmarker in Nutzerdateien.
+- **I5** Löschungen ab der Schwelle werden zurückgehalten. Ein verschwundener Repo-Ordner pausiert den Sync.
+- **I6** Ist der Stand auf dem Server kein Nachfolger des lokal bekannten Stands (umgeschriebene Historie), hält der Sync an.
+- **I7** Unklarer Zustand bedeutet anhalten und melden, nicht raten.
+
+## 4. Logik und Operationen trennen
+
+**L7 – Entscheidungen sind reine Funktionen.** Was committet, zurückgehalten, als Konflikt behandelt oder gemeldet wird, entscheiden Funktionen ohne Ein- und Ausgabe. Sie erhalten Daten (z. B. eine Liste geänderter Dateien mit Größe, Zeit und Name) und liefern Daten (einen Plan). Diese Funktionen sind der Großteil der Logik und werden mit schnellen Unit-Tests geprüft.
+
+**L8 – Operationen sind dünn.** Git-Aufrufe, Dateisystem, Netz, Schlüsselbund und Uhr stecken in schmalen Adaptern ohne eigene Entscheidungen. Integrationsfunktionen verbinden beides: Daten holen → entscheiden → ausführen.
+
+## 5. Paketstruktur (Vorschlag)
+
+```
+cmd/synk/          Einstieg, Befehle, Ausgabe (Text/JSON)
+internal/engine/      Durchlauf: verbindet Entscheidung und Operationen
+internal/plan/        reine Entscheidungslogik (Filter, Ruhezeit, Löschschwelle, Konfliktbehandlung)
+internal/names/       Prüfung der Dateinamen (rein)
+internal/git/         einziger Zugang zu git und git-lfs
+internal/fsx/         Dateisystem, Überwachung, offene Dateien (plattformspezifisch: *_darwin.go, *_windows.go)
+internal/gitlab/      API und Device-Flow
+internal/creds/       Schlüsselbund und Credential-Helper
+internal/config/      Konfiguration
+internal/state/       Statusdatei und Sperre
+```
+
+## 6. Git-Konfiguration pro Repo
+
+Diese Einstellungen setzt `synk add` lokal im Repo und prüft sie bei jedem Durchlauf erneut:
+
+| Einstellung | Wert | Zweck |
+|---|---|---|
+| `core.autocrlf` | `false` | Dateien byte-identisch |
+| `core.precomposeunicode` | `true` | Umlaute auf dem Mac (NFC) |
+| `core.longpaths` | `true` | lange Pfade unter Windows |
+| `core.quotepath` | `false` | Umlaute in Git-Ausgaben lesbar |
+| `core.ignorecase` | `true` | Groß/Klein wie im Dateisystem |
+| `http.sslBackend` | `schannel` (nur Windows) | Firmenzertifikate aus dem Systemspeicher |
+| `credential.helper` | `synk credential` | Zugangsdaten aus dem Schlüsselbund |
+| `user.name` / `user.email` | aus dem GitLab-Konto | Autor der Commits |
+| `pull.*`, `rebase.*` | nicht genutzt | synk führt selbst zusammen |
+| `fetch.prune` | `true` | aufräumen |
+
+### 6.1 LFS-Regeln
+
+**Grundsatz: Alles ist binär und geht über LFS, außer bekannten Textformaten.** Eine Liste von Textformaten ist kurz und überschaubar. Eine Liste aller Binärformate wäre nie vollständig. Dateien ohne Endung und mit unbekannter Endung landen damit automatisch in LFS, auch `.JPG` oder exotische Formate.
+
+`synk add` schreibt einen markierten Block in `.gitattributes`. Gibt es die Datei schon, wird der Block ergänzt bzw. aktualisiert, der Rest bleibt unangetastet:
+
+```
+# >>> synk (managed block, do not edit)
+* filter=lfs diff=lfs merge=lfs -text
+.gitattributes !filter !diff !merge
+.gitignore     !filter !diff !merge
+.lfsconfig     !filter !diff !merge
+*.[tT][xX][tT] !filter !diff !merge
+*.[mM][dD]     !filter !diff !merge
+...
+# <<< synk
+```
+
+- Spätere Zeilen überschreiben frühere: `!attr` setzt das Attribut zurück, Textdateien laufen also wieder normal über Git und können zusammengeführt werden.
+- `-text` gilt für alle Dateien: keine Umwandlung von Zeilenenden.
+- Die Muster werden **unabhängig von Groß/Klein** erzeugt (`*.[tT][xX][tT]`), weil `.gitattributes` Groß/Klein unterscheidet.
+
+**Textformate (gehen nicht über LFS):**
+`txt, md, markdown, csv, tsv, json, jsonl, yaml, yml, toml, ini, cfg, conf, xml, html, htm, css, js, mjs, ts, svg, sh, bash, zsh, bat, cmd, ps1, py, rb, sql, log, tex, bib, ics, vcf`
+
+Bewusst **nicht** in der Liste, also LFS: `rtf` (sieht aus wie Text, Zusammenführen ergibt aber schnell kaputte Dokumente) und `eml` (enthält oft große, kodierte Anhänge).
+
+Änderungen an der Liste gelten nur für künftige Commits. Bereits gespeicherte Versionen bleiben, wie sie sind.
+
+*Später, optional:* Textdateien über einer Größe (etwa 10 MB, z. B. große CSV-Exporte) zusätzlich per Pfad nach LFS.
+
+### 6.2 Commit-Nachrichten
+
+Einheitlich englisch, mit einer kurzen Zusammenfassung in der Betreffzeile und maschinenlesbaren Trailern. Aus den Trailern beschriftet die GUI die Zeitleiste in der gewählten Sprache.
+
+```
+synk: 3 modified, 1 added, 1 renamed
+
+Synk-Kind: changes
+Synk-Host: annas-macbook
+Synk-Version: 0.1.0
+```
+
+| `Synk-Kind` | Betreffzeile (Beispiel) | Wann |
+|---|---|---|
+| `changes` | `synk: 3 modified, 1 added` | lokale Änderungen und neue Dateien |
+| `deletions` | `synk: 87 deleted` | Löschungen, immer als eigener Commit |
+| `merge` | `synk: merge` | Zusammenführen ohne Konflikt |
+| `conflict` | `synk: merge with 2 conflicted copies` | Zusammenführen mit Konfliktkopien, zusätzlich Trailer `Synk-Conflicts: 2` |
+
+Autor und Committer sind Name und E-Mail aus dem GitLab-Konto. Dateilisten stehen nicht in der Nachricht, die liefert Git selbst (`git log --name-status`).
+
+### 6.3 Geöffnete und gerade geschriebene Dateien
+
+Zwei Fälle sind zu unterscheiden:
+
+**Ausgehend (lokale Änderung committen):** Hier zählt nur, ob eine Datei **gerade geschrieben** wird. Ob sie geöffnet ist, ist egal, denn der zuletzt gespeicherte Stand ist gültig und soll ankommen (wie bei Dropbox).
+- **Stabilität:** Größe und Änderungszeit sind über zwei Beobachtungen gleich geblieben, und die Ruhezeit ist abgelaufen.
+- **Nachprüfung:** Nach `git add` wird geprüft, ob sich die Datei währenddessen geändert hat. Wenn ja, wird sie im nächsten Durchlauf erneut versucht.
+- **Windows zusätzlich:** Lässt sich die Datei nicht zum Lesen öffnen (Freigabeverletzung), wird gerade geschrieben → später versuchen.
+
+**Eingehend (Datei durch neue Fassung vom Server ersetzen oder löschen):** Hier zählt, ob die Datei **geöffnet** ist. Ein Programm könnte sonst später seinen alten Stand über die neue Fassung speichern. Die Erkennung ist mehrstufig. Schlägt eine Stufe an, gilt die Datei als geöffnet:
+
+| Stufe | Mac | Windows | Erkennt |
+|---|---|---|---|
+| 1. Sperrdateien im selben Ordner | ja | ja | Office: `~$…` (Word kürzt lange Namen vorne, deshalb Abgleich über das Namensende). LibreOffice: `.~lock.<name>#` |
+| 2. Offene Dateihandles | `lsof` für die betroffenen Dateien (wenige pro Durchlauf, daher günstig) | Restart Manager API (`rstrtmgr.dll`, ohne cgo nutzbar): fragt nur ab, stört kein Programm | Programme, die die Datei offen halten (Office, Acrobat, viele andere) |
+
+Geöffnete Dateien werden **zurückgestellt:**
+- Der zusammengeführte Commit wird trotzdem übernommen. Die Datei bleibt aber im Arbeitsordner auf dem alten Stand und wird in `state.json` als zurückgestellt vermerkt.
+- Zurückgestellte Dateien gelten nicht als lokale Änderung, sie werden also nicht versehentlich als „Rückänderung“ committet.
+- Jeder Durchlauf prüft sie erneut. Ist die Datei geschlossen und unverändert, wird die neue Fassung geschrieben. Wurde sie inzwischen lokal gespeichert, entsteht eine Konfliktkopie.
+
+**Regel für alle Konflikte:** Die Fassung, die zuerst auf dem Server war, behält den Dateinamen. Die andere wird zur Konfliktkopie.
+
+**Restrisiko:** Manche Mac-Programme (Vorschau, TextEdit, Pages) halten Dateien nicht offen und legen keine Sperrdatei an. Sie sind nicht als geöffnet erkennbar. Solche Programme bemerken Änderungen auf der Platte meist selbst und laden neu oder fragen nach. Speichert ein Programm trotzdem einen alten Stand über die neue Fassung, entsteht eine normale Änderung. Die überschriebene Fassung bleibt in der Historie erhalten. Dropbox hat dieselbe Lücke.
+
+**Zu testen:** Eine Matrix mit echten Programmen auf Mac und Windows (Word, Excel, PowerPoint, LibreOffice, Acrobat/Vorschau, Bildbearbeitung): Welche Stufe erkennt was?
+
+### 6.4 Namen der Konfliktkopien
+
+```
+abc.docx
+abc (conflict 2026-12-24 21-20-32 bernd).docx
+abc (conflict 2026-12-24 22-01-12 anna).docx
+```
+
+Schema: `<Name> (conflict <JJJJ-MM-TT> <hh-mm-ss> <benutzer>)<.Endung>`
+
+- **Zeitstempel zuerst:** Mehrere Kopien derselben Datei stehen im Ordner automatisch in zeitlicher Reihenfolge, direkt unter dem Original.
+- **Zeit:** wann diese Fassung gespeichert wurde (Commit-Zeit), in lokaler Zeit, mit Sekunden. Nicht der Zeitpunkt, an dem der Konflikt erkannt wurde. Trennzeichen `-`, weil `:` unter Windows verboten ist.
+- **Benutzer:** GitLab-Benutzername dessen, der die Fassung **in der Kopie** gespeichert hat (Autor dieses Commits). Der Benutzername ist eindeutig, auch bei zwei Annas.
+- **Immer `conflict`**, unabhängig von der Sprache: Das ist eine technische Benennung, keine Übersetzung.
+- **Position:** vor der Endung, damit die Datei weiter mit dem richtigen Programm aufgeht.
+- **Eindeutigkeit:** Gibt es den Namen trotzdem schon, wird ` 2`, ` 3` … angehängt.
+- Der vollständige Name und die Details stehen in der Meldung im Status.
+
+### 6.5 Mehrere Konflikte und Sonderfälle
+
+Grundregel bleibt: Pro Datei behält die Fassung, die zuerst auf dem Server war, den Namen. Jede andere Fassung wird **zu einer eigenen Kopie**. Nichts wird zusammengefasst, nichts geht verloren.
+
+| Fall | Ergebnis |
+|---|---|
+| Mehrere Dateien in einem Durchlauf | je Datei eine Kopie. Ein gemeinsamer Commit `conflict` mit `Synk-Conflicts: <Anzahl>`, eine gemeinsame Meldung |
+| Drei Personen ändern dieselbe Datei gleichzeitig | A kommt zuerst an und behält den Namen. B und C erhalten je eine Kopie mit eigenem Namen und eigener Zeit, also bei N Fassungen N−1 Kopien |
+| Dieselbe Person, wiederholte Konflikte an derselben Datei | unterschiedliche Zeiten. Bei gleicher Minute ` 2`, ` 3` |
+| Konflikt an einer Konfliktkopie | Kopien sind normale Dateien, es entsteht eine Kopie der Kopie. Selten, akzeptiert |
+| Ändern gegen Löschen | **Die Änderung gewinnt:** Die Datei bleibt bzw. wird wiederhergestellt. Keine Kopie, aber eine Meldung |
+| Umbenennen gegen Ändern | Git erkennt die Umbenennung, die Änderung landet in der umbenannten Datei. Gelingt das nicht sauber: Kopie |
+| Beide legen eine neue Datei mit gleichem Namen an | wie gleichzeitiges Ändern: Kopie |
+| Gleicher Name bis auf Groß/Klein (`Angebot.docx` / `angebot.docx`) | wie gleicher Name: Die zweite wird zur Kopie |
+| Datei gegen Ordner gleichen Namens | der Ordner bleibt, die Datei wird zur Kopie |
+| Text teilweise zusammenführbar | alles oder nichts pro Datei: Bleibt auch nur eine Stelle strittig, wird die ganze Fassung zur Kopie |
+
+**Viele Konflikte auf einmal** (z. B. nach langer Offline-Zeit): Kopien werden trotzdem angelegt, denn Sicherheit geht vor Ordnung. Der Nutzer erhält eine zusammengefasste Meldung statt vieler einzelner.
+
+**Überblick:** `synk conflicts` (und später die GUI) listet alle offenen Kopien, gruppiert nach Originaldatei. Erledigt ist ein Konflikt, sobald die Kopie gelöscht oder umbenannt wurde.
+
+## 7. Konfiguration, Zugangsdaten, Protokoll
+
+- **Profile:** Alles, was synk speichert, gehört zu einem Profil: Konto, Konfiguration, Protokolle, Einträge im Schlüsselbund. Profile sind vollständig voneinander getrennt.
+  - Auswahl mit `--profile <name>` oder `SYNK_PROFILE`, Standard `default`.
+  - Ablage: `os.UserConfigDir()/synchronik/profiles/<name>/`. Für automatische Tests lässt sich das Basisverzeichnis mit `SYNK_HOME` auf einen Temp-Ordner umlenken.
+  - Schlüsselbund: Dienstname `synk/<profil>`, Eintrag pro Konto.
+  - Jedes Profil hat seinen eigenen `watch`-Prozess.
+- **Repos werden über ihren lokalen Ordner identifiziert, nie über die Server-URL.** Dasselbe Repo darf beliebig oft geklont sein (Sperre und Status liegen ohnehin im jeweiligen `.git`). Ein Ordner darf aber nur zu einem Profil gehören. `add` prüft das über eine Markierung in der lokalen Git-Konfiguration (`synk.profile`).
+- **Zuordnung Klon → Konto:** Der Benutzername steht in der Remote-URL (`https://peter@gitlab.example.de/firma/a.git`). Git übergibt ihn an den Credential-Helper, der damit den passenden Token aus dem Schlüsselbund holt. `user.name`/`user.email` werden pro Klon gesetzt.
+- **Konfiguration** pro Profil in `config.json`: Konto, Liste der Repos mit Ordner und Einstellungen (Ruhezeit, Takt, Schwellen, Pause).
+- **Anmelden mehrerer Test-Nutzer:** Beim Device-Flow bestätigt der Nutzer im Browser. Ist der Browser noch als Peter angemeldet, würde Paul versehentlich als Peter autorisiert. Deshalb für jeden weiteren Nutzer ein privates Browserfenster verwenden, oder für Tests persönliche Access-Tokens (`synk login --token`).
+- **Zugangsdaten** nur im Schlüsselbund des Systems, nie in Dateien, Protokollen oder Argumenten von Prozessen.
+- **Sprache:** Die CLI-Schnittstelle ist englisch (Befehle, Optionen, Hilfetexte, Textausgabe). Übersetzt wird erst in der GUI (DE/EN).
+- **Meldungen** im Status sind strukturiert: ein stabiler Code und Parameter (`{"code": "invalid_filename", "path": "...", "reason": "forbidden_char"}`). Die Codes sind Teil der Schnittstelle zur GUI und werden nur rückwärtskompatibel geändert. Die Textausgabe des CLI erzeugt daraus englische Sätze.
+- **Protokoll** pro Repo als Datei mit Rotation, technisch und auf Englisch, getrennt von den Meldungen.
+- **Fehler werden klassifiziert:** *vorübergehend* (Netz) → später erneut versuchen, *Nutzer muss handeln* (Konflikt, ungültiger Name, Massenlöschung) → im Status melden, *schwerwiegend* (I6, I7) → anhalten.
+
+## 8. Abhängigkeiten
+
+- Go-Standardbibliothek, so weit wie möglich.
+- `fsnotify` (Dateiüberwachung) und `go-keyring` (Schlüsselbund). Beide funktionieren ohne cgo.
+- **`CGO_ENABLED=0`**, damit das Programm für alle Plattformen von einem Rechner aus gebaut werden kann.
+- Jede weitere Abhängigkeit braucht einen Grund.
+
+## 9. Tests
+
+- **Unit-Tests** für alle reinen Entscheidungsfunktionen (L7). Sie sind die Mehrheit der Tests.
+- **Szenario-Tests** mit echtem Git: ein lokales Bare-Repo als „Server“ (`file://`) und zwei Klone als Nutzer A und B. Damit lassen sich die Abnahmeszenarien A1–A13 ohne GitLab durchspielen. Für LFS-Tests ein lokaler LFS-Transfer (Standalone-Transfer für `file://`, vorher prüfen).
+- **GitLab-Tests** gegen eine CE-Instanz im Container, nur für Anmeldung, API und LFS (A14).
+- **Plattformtests** laufen in der CI auf macOS und Windows (z. B. GitHub Actions oder GitLab Runner).
+
+## 10. Bauen und Verteilen
+
+**Bauen:** Go baut ohne cgo von einem Rechner aus für alle Ziele: `darwin/arm64`, `darwin/amd64`, `windows/amd64` und `windows/arm64`. Automatisiert mit **GoReleaser**.
+
+**Git auf den Rechnern:**
+- MVP: Git wird vorausgesetzt.
+  - Windows: *Git for Windows*, enthält Git LFS.
+  - Mac: Apples Git aus den Xcode Command Line Tools enthält kein LFS. Deshalb Git und Git LFS über Homebrew oder einen eigenen Installer.
+  - `synk` prüft beim Start die Versionen und meldet verständlich, was fehlt.
+- Später liefert der Installer ein eigenes Git mit (Windows: *MinGit* plus git-lfs, Mac: eigenes Git-Bundle). `synk` nutzt dann bevorzugt dieses.
+
+**Verteilung:**
+- MVP / Pilotkunden: **Bauen aus dem Quellcode auf dem Zielrechner** mit `scripts/install.sh` bzw. `scripts/install.ps1` (installieren fehlendes Go und Git LFS ohne Admin-Rechte, prüfen Prüfsummen). Kein Signieren nötig. Siehe [installation.md](installation.md).
+- Danach: signierte Einzeldateien zum Herunterladen, auf dem Mac zusätzlich per Homebrew-Tap, unter Windows per winget.
+- Später: ein Installer mit GUI, CLI und Git (`.dmg` bzw. `.msi`/MSIX) und automatischer Aktualisierung. Für Firmen-IT zusätzlich verteilbar über Softwareverteilung (MDM, Intune).
+
+**Signieren:** sobald fertige Programme verteilt werden (nicht für das Bauen aus dem Quellcode).
+- Mac: Apple Developer ID plus Notarisierung (Apple Developer Program, jährliche Gebühr).
+- Windows: Code-Signatur (z. B. Azure Artifact Signing oder ein klassisches Zertifikat), sonst warnt SmartScreen.
+- Beides lässt sich in GoReleaser bzw. die CI einbinden.
