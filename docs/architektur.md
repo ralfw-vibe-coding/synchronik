@@ -265,6 +265,19 @@ Grundregel bleibt: Pro Datei behält die Fassung, die zuerst auf dem Server war,
 
 **Überblick:** `synk conflicts` (und später die GUI) listet alle offenen Kopien, gruppiert nach Originaldatei. Erledigt ist ein Konflikt, sobald die Kopie gelöscht oder umbenannt wurde.
 
+**Ursachen erklären** (F34, geplant für Schritt 8): Nutzer sollen verstehen, wodurch Konflikte entstehen, um sie künftig zu vermeiden. Jede Kopie bekommt eine Ursache:
+
+| Ursache | Entsteht in | Tipp an den Nutzer |
+|---|---|---|
+| `concurrent_edit` | Merge (6.5): beide haben geändert, bevor der andere Stand ankam | Häufiger synchronisieren lassen, Arbeit absprechen |
+| `stale_save` | Speichern auf altem Stand (6.3): Datei war geöffnet, als die neuere Fassung kam, danach gespeichert | Datei schließen und neu öffnen, wenn eine neue Fassung gemeldet wird |
+| `edited_while_deferred` | zurückgestellte Änderung (6.3): Datei war offen und wurde gespeichert, während die neuere Fassung wartete | wie oben |
+| `case_collision`, `file_vs_folder` | Namen, die auf Mac/Windows zusammenfallen | Namen nicht nur in Groß/Klein unterscheiden |
+
+Die Ursache wird gemeinsam sichtbar, nicht nur lokal: als Trailer im Commit, der die Kopie anlegt (`Synk-Conflict: <kopie> | <ursache> | <neuere Fassung von, Zeit>`), damit auch die andere Seite sie in der Historie und in `synk conflicts` sieht. Lokal zusätzlich im Protokoll und in der Meldung (`conflict_copy_created` mit Detail `cause`).
+
+**Zeitfenster beim Speichern auf altem Stand:** Bis synk umbenennt, zeigt die Datei die lokal gespeicherte Fassung. Das Fenster ist mindestens die Ruhezeit (`synk.quietTime`) lang, im Mittel Ruhezeit plus einen halben Abstand zwischen zwei Durchläufen. Es geht dabei nichts verloren, die neuere Fassung liegt im Commit. Eine kürzere, eigene Ruhezeit nur für diesen Fall (z. B. 10 s) ist denkbar, wird aber erst eingeführt, wenn die Praxis zeigt, dass das Fenster stört.
+
 ### 6.6 Gemeinsame Einstellungen eines Repos
 
 Einstellungen, die für alle Beteiligten gleich gelten sollen, stehen in der Datei **`.synchronik.json`** im Wurzelordner des Repos. Sie wird wie jede andere Datei synchronisiert. So kennt jeder Klon dieselben Werte, auch neu hinzukommende, ohne Server-Funktion und ohne Kosten (GitLab CE kann keine Grenzen pro Projekt setzen).

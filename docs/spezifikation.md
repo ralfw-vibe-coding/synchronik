@@ -72,7 +72,7 @@ Die Spalte **MVP** zeigt, was in die erste Version gehört (siehe Abschnitt 6).
 | F14 | **Nur-Lese-Repos:** Es werden nur Änderungen vom Server geholt. Lokale Änderungen werden nicht committet, sondern gemeldet. | ja |
 | F15 | **Lokaler Schreibschutz** für Nur-Lese-Repos (Dateien schreibgeschützt setzen) | später |
 | F16 | **Status:** synchron, läuft, wartet (Ruhezeit, geöffnete Datei), Konflikt, Problem, offline, pausiert. Abfragbar als Text und JSON. | ja |
-| F17 | **Symbol** in Menüleiste/Taskleiste, Benachrichtigungen nur bei Problemen | später (GUI) |
+| F17 | **Symbol** in Menüleiste/Taskleiste, Benachrichtigungen bei Problemen und bei jeder neuen Konfliktkopie, mit Erklärung (F34). Wer auf altem Stand gespeichert hat, muss sofort erfahren, dass seine Änderungen jetzt in einer Kopie stehen, und warum | später (GUI) |
 | F18 | **Markierungen:** benannte Git-Tags („Angebot verschickt“) | später |
 | F19 | **Zeitleiste** mit Markierungen und automatischen Sicherungspunkten, einzelne Dateien auf früheren Stand zurückholen | später |
 | F20 | **Umgeschriebene Historie erkennen** (z. B. nach DSGVO-Löschung): Der Client erkennt das, sichert lokale Änderungen, übernimmt den neuen Stand und spielt die Änderungen wieder ein. | MVP: erkennen und anhalten, mit Hinweis. Automatisch übernehmen: später |
@@ -89,6 +89,7 @@ Die Spalte **MVP** zeigt, was in die erste Version gehört (siehe Abschnitt 6).
 | F31 | **Vollständige Historie lokal (Option pro Repo):** statt partiellem Clone alle Fassungen der Nicht-LFS-Dateien lokal. Sinnvoll für Ablagen, in denen KI viel mit der Geschichte arbeitet (`git log -S`, `git log -p`), damit nicht jede Abfrage Downloads auslöst. Standard bleibt der partielle Clone. | ja (`synk add --full-history`) |
 | F32 | **synk für Linux ohne Oberfläche:** für Server und VMs, in denen Agenten dauerhaft arbeiten | später |
 | F33 | **Zweige aus Worktrees automatisch sichern:** synk erkennt Worktrees des Repos und pusht deren Zweige, damit Arbeit von KI-Agenten nicht nur lokal liegt | später, optional |
+| F34 | **Konflikte erklären:** Zu jeder Konfliktkopie hält synk fest, wodurch sie entstanden ist (z. B. „gleichzeitig geändert“, „auf altem Stand gespeichert, die neuere Fassung kam um 10:42 von Anna“, „geändert, während die Datei geöffnet war“) und gibt einen Tipp, wie man das künftig vermeidet. Die Erklärung steht in der Meldung, in `synk conflicts` und in der Historie, damit alle Beteiligten sie sehen. Grundsatz: lieber transparent als still. | ja (Schritt 8) |
 
 ## 5. Nicht-funktionale Anforderungen
 
