@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"synchronik/internal/fsx"
 	"synchronik/internal/git"
 	"synchronik/internal/plan"
 	"synchronik/internal/state"
@@ -61,6 +62,9 @@ func (e Engine) Sync(ctx context.Context, dir string) state.Result {
 	defer lock.Release()
 
 	r = e.syncLocked(ctx, dir, gitDir, r)
+	if prev, err := state.Load(synkDir); err != nil || !state.Same(prev, r) {
+		_ = state.AppendLog(synkDir, r) // only when something changed, so the log stays small
+	}
 	_ = state.Save(synkDir, r)
 	return r
 }
@@ -143,7 +147,7 @@ func (e Engine) syncLocked(ctx context.Context, dir, gitDir string, r state.Resu
 	r.Messages = append(r.Messages, settingsMsgs...)
 
 	// 1. Commit local changes that have settled.
-	problems, err := e.commitLocal(ctx, dir, synkDir, stillDeferred, settings)
+	problems, err := e.commitLocal(ctx, dir, synkDir, stillDeferred, settings, deferredMsgs)
 	if err != nil {
 		return fail(r, state.Error, MsgGitError, "", err)
 	}
@@ -259,7 +263,9 @@ func foreignOperation(gitDir string) string {
 
 // commitLocal stages all acceptable local changes and commits them.
 // It returns messages for changes that were held back.
-func (e Engine) commitLocal(ctx context.Context, dir, synkDir string, deferred map[string]bool, settings plan.RepoSettings) ([]state.Message, error) {
+// copyMsgs are conflicted copies created earlier in the pass (deferred updates): they are
+// committed right away, with their explanation.
+func (e Engine) commitLocal(ctx context.Context, dir, synkDir string, deferred map[string]bool, settings plan.RepoSettings, copyMsgs []state.Message) ([]state.Message, error) {
 	out, err := e.run(ctx, dir, "status", "--porcelain=v1", "-z", "--untracked-files=all")
 	if err != nil {
 		return nil, err
@@ -285,7 +291,13 @@ func (e Engine) commitLocal(ctx context.Context, dir, synkDir string, deferred m
 	}
 
 	// Only files that have been left alone for the quiet time (A8).
-	ready, stamps, waiting := e.settledPaths(dir, sel.Stage, e.quietTime(ctx, dir))
+	ready, stamps, waiting, readyAt := e.settledPaths(dir, sel.Stage, e.quietTime(ctx, dir))
+	for _, m := range copyMsgs {
+		if m.Code == MsgConflictCopyCreated && contains(sel.Stage, m.Detail) && !contains(ready, m.Detail) {
+			ready = append(ready, m.Detail) // synk made it from a finished save: no need to wait
+			waiting--
+		}
+	}
 
 	// Files above the size limit of the repository stay local (F10).
 	kept := ready[:0]
@@ -328,7 +340,8 @@ func (e Engine) commitLocal(ctx context.Context, dir, synkDir string, deferred m
 		waiting += len(changed)
 	}
 	if waiting > 0 {
-		msgs = append(msgs, state.Message{Code: MsgWaitingForQuiet, Detail: strconv.Itoa(waiting)})
+		msgs = append(msgs, state.Message{Code: MsgWaitingForQuiet, Detail: strconv.Itoa(waiting),
+			Params: map[string]string{"until": readyAt.Format(time.RFC3339)}})
 	}
 
 	// Deletions always go into a commit of their own, so they can be held back (F13).
@@ -343,7 +356,12 @@ func (e Engine) commitLocal(ctx context.Context, dir, synkDir string, deferred m
 		}
 	}
 	if len(other) > 0 {
-		msg := plan.CommitMessage(plan.CountChanges(other).Subject(), plan.KindChanges, e.Host, e.Version)
+		inCommit := map[string]bool{}
+		for _, n := range other {
+			inCommit[n.Path] = true
+		}
+		msg := plan.CommitMessage(plan.CountChanges(other).Subject(), plan.KindChanges, e.Host, e.Version,
+			conflictTrailers(append(copyMsgs, msgs...), inCommit)...)
 		if _, err := e.runIn(ctx, dir, msg, "commit", "-q", "--no-verify", "-F", "-"); err != nil {
 			return msgs, err
 		}
@@ -415,25 +433,35 @@ func (e Engine) unstage(ctx context.Context, dir string, paths []string) error {
 }
 
 // settledPaths filters paths to those that may be committed now and records size and
-// modification time of the files, to detect changes during "git add".
-func (e Engine) settledPaths(dir string, paths []string, quiet time.Duration) (ready []string, stamps map[string]stamp, waiting int) {
+// modification time of the files, to detect changes during "git add". next is the
+// earliest time a waiting path may become ready (zero if none waits).
+func (e Engine) settledPaths(dir string, paths []string, quiet time.Duration) (ready []string, stamps map[string]stamp, waiting int, next time.Time) {
 	now := time.Now()
 	stamps = map[string]stamp{}
+	wait := func(at time.Time) {
+		waiting++
+		if !at.After(now) { // being written, or a deletion: look again soon
+			at = now.Add(min(quiet, 10*time.Second))
+		}
+		if next.IsZero() || at.Before(next) {
+			next = at
+		}
+	}
 	for _, p := range paths {
 		fi, err := os.Lstat(abs(dir, p))
 		if err == nil {
 			if !settled(fi, abs(dir, p), now, quiet) {
-				waiting++
+				wait(fsx.ChangeTime(fi).Add(quiet))
 				continue
 			}
 			stamps[p] = stamp{fi.Size(), fi.ModTime()}
 		} else if !deletionSettled(dir, p, now, quiet) {
-			waiting++
+			wait(time.Time{})
 			continue
 		}
 		ready = append(ready, p)
 	}
-	return ready, stamps, waiting
+	return ready, stamps, waiting, next
 }
 
 // stagedChanges lists what is staged relative to HEAD, with rename detection.
@@ -562,7 +590,8 @@ func (e Engine) merge(ctx context.Context, dir, synkDir, remoteRef string, r sta
 		if n > 1 {
 			subject = fmt.Sprintf("synk: merge, %d conflict copies", n)
 		}
-		msg = plan.CommitMessage(subject, plan.KindConflict, e.Host, e.Version, fmt.Sprintf("Synk-Conflicts: %d", n))
+		trailers := append([]string{fmt.Sprintf("Synk-Conflicts: %d", n)}, conflictTrailers(m.copies, nil)...)
+		msg = plan.CommitMessage(subject, plan.KindConflict, e.Host, e.Version, trailers...)
 	} else {
 		msg = plan.CommitMessage("synk: merge", plan.KindMerge, e.Host, e.Version)
 	}

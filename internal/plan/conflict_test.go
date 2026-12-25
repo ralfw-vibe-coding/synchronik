@@ -42,8 +42,8 @@ func TestResolveConflicts(t *testing.T) {
 		{"same.txt", Blob{"100644", "same"}},
 	}
 	wantCopies := []Copy{
-		{Orig: "both.txt", Side: Local, Blob: Blob{"100644", "L"}},
-		{Orig: "x", Side: Local, Blob: Blob{"100644", "L3"}},
+		{Orig: "both.txt", Side: Local, Blob: Blob{"100644", "L"}, Cause: CauseConcurrentEdit},
+		{Orig: "x", Side: Local, Blob: Blob{"100644", "L3"}, Cause: CauseFileVsFolder},
 	}
 	if !reflect.DeepEqual(r.Place, wantPlace) {
 		t.Errorf("place:\n%v\nwant\n%v", r.Place, wantPlace)

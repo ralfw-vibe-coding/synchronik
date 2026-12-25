@@ -71,9 +71,10 @@ type Placement struct {
 
 // Copy is a version that must be stored as a conflicted copy of Orig.
 type Copy struct {
-	Orig string // path the copy name is derived from
-	Side Side   // whose version it is (for author and time in the name)
-	Blob Blob
+	Orig  string // path the copy name is derived from
+	Side  Side   // whose version it is (for author and time in the name)
+	Blob  Blob
+	Cause string // why it became a copy (Cause…)
 }
 
 // Resolution says how to turn the merged tree into a tree without conflicts.
@@ -121,21 +122,21 @@ func ResolveConflicts(entries []Entry, inLocal, inRemote func(string) bool) Reso
 		case v.local != nil && v.remote != nil:
 			r.Place = append(r.Place, Placement{Path: p, Blob: *v.remote})
 			if *v.local != *v.remote {
-				r.Copies = append(r.Copies, Copy{Orig: p, Side: Local, Blob: *v.local})
+				r.Copies = append(r.Copies, Copy{Orig: p, Side: Local, Blob: *v.local, Cause: CauseConcurrentEdit})
 			}
 		case v.remote != nil:
 			if inRemote(p) {
 				r.Place = append(r.Place, Placement{Path: p, Blob: *v.remote})
 				r.Kept = append(r.Kept, p)
 			} else {
-				r.Copies = append(r.Copies, Copy{Orig: movedAsideOrig(p), Side: Remote, Blob: *v.remote})
+				r.Copies = append(r.Copies, Copy{Orig: movedAsideOrig(p), Side: Remote, Blob: *v.remote, Cause: CauseFileVsFolder})
 			}
 		case v.local != nil:
 			if inLocal(p) {
 				r.Place = append(r.Place, Placement{Path: p, Blob: *v.local})
 				r.Kept = append(r.Kept, p)
 			} else {
-				r.Copies = append(r.Copies, Copy{Orig: movedAsideOrig(p), Side: Local, Blob: *v.local})
+				r.Copies = append(r.Copies, Copy{Orig: movedAsideOrig(p), Side: Local, Blob: *v.local, Cause: CauseFileVsFolder})
 			}
 		}
 	}

@@ -18,6 +18,7 @@ const (
 	Busy             = "busy"              // another git operation is in progress, try later
 	HistoryRewritten = "history_rewritten" // remote history was rewritten, sync halted (I6)
 	Error            = "error"
+	Unknown          = "unknown" // no pass has run yet
 )
 
 // Message is a structured, translatable message (N6): a stable code plus parameters.
@@ -25,6 +26,8 @@ type Message struct {
 	Code   string `json:"code"`
 	Path   string `json:"path,omitempty"`
 	Detail string `json:"detail,omitempty"`
+	// Params carry further parameters, e.g. cause, by and at of a conflicted copy (F34).
+	Params map[string]string `json:"params,omitempty"`
 }
 
 // Result is the outcome of one sync pass.

@@ -3,9 +3,12 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"synchronik/internal/testenv"
 )
@@ -108,5 +111,91 @@ func TestAddAndSync(t *testing.T) {
 	// A profile without folders is an error.
 	if code := run(ctx, []string{"--profile", "empty", "sync"}, &out, &errOut); code != 1 {
 		t.Errorf("empty profile: exit %d", code)
+	}
+}
+
+// syncBuffer is a bytes.Buffer safe for the concurrent writes of a running watch.
+type syncBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
+}
+
+func TestWatchStatusPauseRemove(t *testing.T) {
+	env := testenv.New(t)
+	for _, kv := range env.Git.Env {
+		k, v, _ := strings.Cut(kv, "=")
+		t.Setenv(k, v)
+	}
+	t.Setenv("SYNK_HOME", filepath.Join(env.Root, "synk-home"))
+	ctx := context.Background()
+	var out, errOut bytes.Buffer
+	if code := run(ctx, []string{"--profile", "anna", "add", env.Remote, env.Dir("anna")}, &out, &errOut); code != 0 {
+		t.Fatalf("add: %s", errOut.String())
+	}
+	anna := env.Attach("anna")
+	anna.Git("config", "synk.quietTime", "0")
+
+	// watch runs a first pass right away and reports it.
+	wctx, stop := context.WithCancel(ctx)
+	var wout, werr syncBuffer
+	done := make(chan int)
+	go func() { done <- run(wctx, []string{"--profile", "anna", "watch"}, &wout, &werr) }()
+	deadline := time.Now().Add(20 * time.Second)
+	for !strings.Contains(wout.String(), ": synced (") {
+		if time.Now().After(deadline) {
+			t.Fatalf("watch did not report a pass:\n%s%s", wout.String(), werr.String())
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+
+	out.Reset()
+	if code := run(ctx, []string{"--profile", "anna", "watch"}, &out, &errOut); code != 1 {
+		t.Errorf("second watch for the same profile: exit %d", code)
+	}
+
+	out.Reset()
+	if code := run(ctx, []string{"--profile", "anna", "status", "--json"}, &out, &errOut); code != 0 {
+		t.Fatalf("status: %s", errOut.String())
+	}
+	var st statusOutput
+	if err := json.Unmarshal(out.Bytes(), &st); err != nil || !st.Watching || len(st.Repos) != 1 || st.Repos[0].Status != "synced" {
+		t.Errorf("status --json while watching: %v %s", err, out.String())
+	}
+
+	stop()
+	if code := <-done; code != 0 || !strings.Contains(wout.String(), "stopped") {
+		t.Errorf("watch exit %d:\n%s", code, wout.String())
+	}
+
+	out.Reset()
+	run(ctx, []string{"--profile", "anna", "pause"}, &out, &errOut)
+	out.Reset()
+	run(ctx, []string{"--profile", "anna", "status"}, &out, &errOut)
+	if !strings.Contains(out.String(), "not running") || !strings.Contains(out.String(), ": paused") {
+		t.Errorf("status after pause:\n%s", out.String())
+	}
+	run(ctx, []string{"--profile", "anna", "resume"}, &out, &errOut)
+
+	out.Reset()
+	if code := run(ctx, []string{"--profile", "anna", "remove", env.Dir("anna")}, &out, &errOut); code != 0 {
+		t.Fatalf("remove: %s", errOut.String())
+	}
+	if !anna.Exists(".gitattributes") {
+		t.Error("remove touched the files")
+	}
+	if code := run(ctx, []string{"--profile", "anna", "status"}, &out, &errOut); code != 1 {
+		t.Errorf("status of an empty profile: exit %d", code)
 	}
 }

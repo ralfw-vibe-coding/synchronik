@@ -89,7 +89,7 @@ Die Spalte **MVP** zeigt, was in die erste Version gehört (siehe Abschnitt 6).
 | F31 | **Vollständige Historie lokal (Option pro Repo):** statt partiellem Clone alle Fassungen der Nicht-LFS-Dateien lokal. Sinnvoll für Ablagen, in denen KI viel mit der Geschichte arbeitet (`git log -S`, `git log -p`), damit nicht jede Abfrage Downloads auslöst. Standard bleibt der partielle Clone. | ja (`synk add --full-history`) |
 | F32 | **synk für Linux ohne Oberfläche:** für Server und VMs, in denen Agenten dauerhaft arbeiten | später |
 | F33 | **Zweige aus Worktrees automatisch sichern:** synk erkennt Worktrees des Repos und pusht deren Zweige, damit Arbeit von KI-Agenten nicht nur lokal liegt | später, optional |
-| F34 | **Konflikte erklären:** Zu jeder Konfliktkopie hält synk fest, wodurch sie entstanden ist (z. B. „gleichzeitig geändert“, „auf altem Stand gespeichert, die neuere Fassung kam um 10:42 von Anna“, „geändert, während die Datei geöffnet war“) und gibt einen Tipp, wie man das künftig vermeidet. Die Erklärung steht in der Meldung, in `synk conflicts` und in der Historie, damit alle Beteiligten sie sehen. Grundsatz: lieber transparent als still. | ja (Schritt 8) |
+| F34 | **Konflikte erklären:** Zu jeder Konfliktkopie hält synk fest, wodurch sie entstanden ist (z. B. „gleichzeitig geändert“, „auf altem Stand gespeichert, die neuere Fassung kam um 10:42 von Anna“, „geändert, während die Datei geöffnet war“) und gibt einen Tipp, wie man das künftig vermeidet. Die Erklärung steht in der Meldung, in `synk conflicts` und in der Historie, damit alle Beteiligten sie sehen. Grundsatz: lieber transparent als still. | ja |
 
 ## 5. Nicht-funktionale Anforderungen
 

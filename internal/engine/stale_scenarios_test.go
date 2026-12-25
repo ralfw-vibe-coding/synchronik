@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"synchronik/internal/plan"
 	"synchronik/internal/state"
 	"synchronik/internal/testenv"
 )
@@ -53,6 +54,7 @@ func TestStaleSave_BinaryBecomesConflictCopy(t *testing.T) {
 	if !hasMessage(r, MsgConflictCopyCreated, "Liste.xlsx") || len(cp) != 1 {
 		t.Fatalf("messages %+v, files %v", r.Messages, files(b))
 	}
+	checkCause(t, r, "Liste.xlsx", plan.CauseStaleSave, "anna")
 	if b.Read("Liste.xlsx") != "v2 anna" || b.Read(cp[0]) != "v1 + bernd" {
 		t.Errorf("original %q, copy %q", b.Read("Liste.xlsx"), b.Read(cp[0]))
 	}

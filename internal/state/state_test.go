@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -98,5 +99,35 @@ func TestArrivalsTTL(t *testing.T) {
 	got, err := LoadArrivals(dir, now, 24*time.Hour)
 	if err != nil || len(got) != 1 || got["new.txt"].Old != "a" {
 		t.Fatalf("got %v %v", got, err)
+	}
+}
+
+func TestLogRotatesAndSkipsRepeats(t *testing.T) {
+	dir := t.TempDir()
+	r := Result{Status: Synced, Head: "0123456789", Time: time.Now(),
+		Messages: []Message{{Code: "conflict_copy_created", Path: "a.txt", Detail: "a (conflict).txt", Params: map[string]string{"cause": "stale_save", "by": "anna"}}}}
+	if err := AppendLog(dir, r); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, LogName))
+	if !strings.Contains(string(b), "synced 0123456\n    conflict_copy_created: a.txt: a (conflict).txt (by=anna, cause=stale_save)\n") {
+		t.Errorf("log:\n%s", b)
+	}
+	r2 := r
+	r2.Time = r.Time.Add(time.Minute)
+	if !Same(r, r2) {
+		t.Error("same result with another time should count as same")
+	}
+	r2.Status = Pending
+	if Same(r, r2) {
+		t.Error("different status counts as same")
+	}
+	big := make([]byte, maxLogSize+1)
+	os.WriteFile(filepath.Join(dir, LogName), big, 0o644)
+	if err := AppendLog(dir, r); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Stat(filepath.Join(dir, LogName+".1")); err != nil || fi.Size() != maxLogSize+1 {
+		t.Errorf("not rotated: %v", err)
 	}
 }

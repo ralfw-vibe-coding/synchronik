@@ -78,3 +78,13 @@ func isStale(path, host string) bool {
 	}
 	return !processAlive(li.PID)
 }
+
+// Held reports whether a live process holds the lock in dir.
+func Held(dir string) bool {
+	path := filepath.Join(dir, "lock")
+	if _, err := os.Stat(path); err != nil {
+		return false
+	}
+	host, _ := os.Hostname()
+	return !isStale(path, host)
+}

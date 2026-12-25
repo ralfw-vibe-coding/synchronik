@@ -26,6 +26,14 @@ Stand: 2026-12-24. Anforderungen: [spezifikation.md](spezifikation.md).
 
 **L3 – Ein Durchlauf ist die Einheit.** `synk sync` führt pro Repo genau einen Durchlauf aus und beendet sich. `synk watch` ist nur eine Schleife, die denselben Durchlauf auslöst, durch Dateiereignisse und einen Taktgeber.
 
+**Umsetzung von `watch`** (MVP-Schritt 8):
+- **Takt pro Repo:** alle `synk.interval` (Standard 1 Minute, mindestens 5 Sekunden). Eine Abfrage beim Server kostet nur ein `ls-remote` (N5).
+- **Früher, wenn lokale Änderungen ruhig geworden sind:** Die Meldung `waiting_for_quiet_time` trägt den Zeitpunkt (`until`), ab dem die wartenden Änderungen committet werden dürfen. `watch` kommt genau dann wieder (`plan.NextPass`). Läuft gerade ein fremder Git-Vorgang (`busy`), versucht es `watch` nach 10 Sekunden erneut.
+- **Noch keine Dateiüberwachung (Entscheidung):** Wegen der Ruhezeit muss eine lokale Änderung ohnehin mindestens 2 Minuten warten. Ein Durchlauf pro Minute reicht also: Eine Änderung geht 2 bis 3 Minuten nach dem letzten Speichern hinaus. `fsnotify` nutzt unter macOS kqueue und braucht einen offenen Dateihandle pro Datei, das passt nicht zu großen Ablagen. FSEvents bräuchte cgo. Später denkbar: Gits eingebauter Dateimonitor (`core.fsmonitor`, nutzt FSEvents bzw. ReadDirectoryChangesW) oder die Dateiüberwachung der GUI. Damit entfällt die Abhängigkeit `fsnotify` vorerst.
+- **Ein `watch` pro Profil:** Sperre `watch/lock` im Profilordner. `synk status` zeigt daran, ob `watch` läuft. `watch` liest die Liste der Ordner höchstens alle 15 Sekunden neu, so wirken `add`, `remove` und `resume` ohne Neustart.
+- **Beenden:** Strg-C oder SIGTERM. Ein laufender Durchlauf wird noch zu Ende geführt (N4).
+- **Ausgabe:** eine Zeile pro Ordner, wenn sich dessen Ergebnis ändert (Status, Stand, Meldungen).
+
 **L4 – Kein Gedächtnis im Arbeitsspeicher.** Ein Durchlauf leitet alles aus dem Zustand auf der Platte ab: Git-Repo, Arbeitsordner, Änderungszeiten der Dateien und eine kleine Statusdatei (`.git/synk/status.json`). Daraus folgt:
 - Ein Abbruch an jeder Stelle ist harmlos. Der nächste Durchlauf erkennt und setzt fort.
 - Die Ruhezeit braucht keinen Timer: Ein Commit erfolgt erst, wenn die jüngste Änderungszeit der geänderten Dateien älter ist als die Ruhezeit.
@@ -278,7 +286,7 @@ Grundregel bleibt: Pro Datei behält die Fassung, die zuerst auf dem Server war,
 
 **Überblick:** `synk conflicts` (und später die GUI) listet alle offenen Kopien, gruppiert nach Originaldatei. Erledigt ist ein Konflikt, sobald die Kopie gelöscht oder umbenannt wurde.
 
-**Ursachen erklären** (F34, geplant für Schritt 8): Nutzer sollen verstehen, wodurch Konflikte entstehen, um sie künftig zu vermeiden. Jede Kopie bekommt eine Ursache:
+**Ursachen erklären** (F34, umgesetzt in Schritt 8): Nutzer sollen verstehen, wodurch Konflikte entstehen, um sie künftig zu vermeiden. Jede Kopie bekommt eine Ursache:
 
 | Ursache | Entsteht in | Tipp an den Nutzer |
 |---|---|---|
@@ -288,6 +296,8 @@ Grundregel bleibt: Pro Datei behält die Fassung, die zuerst auf dem Server war,
 | `case_collision`, `file_vs_folder` | Namen, die auf Mac/Windows zusammenfallen | Namen nicht nur in Groß/Klein unterscheiden |
 
 Die Ursache wird gemeinsam sichtbar, nicht nur lokal: als Trailer im Commit, der die Kopie anlegt (`Synk-Conflict: <kopie> | <ursache> | <neuere Fassung von, Zeit>`), damit auch die andere Seite sie in der Historie und in `synk conflicts` sieht. Lokal zusätzlich im Protokoll und in der Meldung (`conflict_copy_created` mit Detail `cause`).
+
+Umsetzung: Die Meldung `conflict_copy_created` trägt die Parameter `cause`, `by` und `at` (Autor und Zeit der Fassung, die den Namen behalten hat). Der Commit, der die Kopie anlegt, trägt pro Kopie `Synk-Conflict: <kopie> | <ursache> | <von> | <zeit>`. Das ist der Merge-Commit bei gleichzeitigen Änderungen und der normale Änderungs-Commit beim Speichern auf altem Stand und bei zurückgestellten Änderungen. Diese Kopien werden ohne Ruhezeit im selben Durchlauf committet, damit die Erklärung nicht verloren geht. `synk conflicts` sucht für jede offene Kopie den Commit, der sie angelegt hat (`log --diff-merges=first-parent --diff-filter=A`), und zeigt Ursache und Tipp. Kopien älterer synk-Versionen oder von Hand angelegte haben keine Ursache.
 
 **Zeitfenster beim Speichern auf altem Stand:** Bis synk umbenennt, zeigt die Datei die lokal gespeicherte Fassung. Das Fenster ist mindestens die Ruhezeit (`synk.quietTime`) lang, im Mittel Ruhezeit plus einen halben Abstand zwischen zwei Durchläufen. Es geht dabei nichts verloren, die neuere Fassung liegt im Commit. Eine kürzere, eigene Ruhezeit nur für diesen Fall (z. B. 10 s) ist denkbar, wird aber erst eingeführt, wenn die Praxis zeigt, dass das Fenster stört.
 
@@ -320,13 +330,15 @@ Einstellungen, die für alle Beteiligten gleich gelten sollen, stehen in der Dat
 - **Zugangsdaten** nur im Schlüsselbund des Systems, nie in Dateien, Protokollen oder Argumenten von Prozessen.
 - **Sprache:** Die CLI-Schnittstelle ist englisch (Befehle, Optionen, Hilfetexte, Textausgabe). Übersetzt wird erst in der GUI (DE/EN).
 - **Meldungen** im Status sind strukturiert: ein stabiler Code und Parameter (`{"code": "invalid_filename", "path": "...", "reason": "forbidden_char"}`). Die Codes sind Teil der Schnittstelle zur GUI und werden nur rückwärtskompatibel geändert. Die Textausgabe des CLI erzeugt daraus englische Sätze.
-- **Protokoll** pro Repo als Datei mit Rotation, technisch und auf Englisch, getrennt von den Meldungen.
+- **Protokoll** pro Repo als Datei mit Rotation, technisch und auf Englisch, getrennt von den Meldungen. Umsetzung: `.git/synk/synk.log`. Eine Zeile mit Zeit, Status und Stand plus die Meldungen, nur wenn sich das Ergebnis gegenüber dem letzten Durchlauf ändert. Ab 1 MB wird sie zu `synk.log.1` (eine ältere Datei bleibt).
+- **Status ohne Durchlauf:** `synk status [--json]` liest `.git/synk/status.json` jedes Ordners. Eine Pause wirkt sofort auf die Anzeige. Ein Ordner ohne bisherigen Durchlauf hat den Status `unknown`. Das JSON (`{"profile", "watching", "repos": [...]}`) ist die Schnittstelle für die GUI.
+- **Pause:** `synk pause|resume [<ordner>...]` setzt bzw. löscht `synk.paused`. `synk remove <ordner>` meldet nur ab, Ordner und Dateien bleiben.
 - **Fehler werden klassifiziert:** *vorübergehend* (Netz) → später erneut versuchen, *Nutzer muss handeln* (Konflikt, ungültiger Name, Massenlöschung) → im Status melden, *schwerwiegend* (I6, I7) → anhalten.
 
 ## 8. Abhängigkeiten
 
 - Go-Standardbibliothek, so weit wie möglich.
-- `fsnotify` (Dateiüberwachung) und `go-keyring` (Schlüsselbund). Beide funktionieren ohne cgo.
+- `go-keyring` (Schlüsselbund), ohne cgo. `fsnotify` ist vorerst nicht nötig (siehe Umsetzung von `watch` in Abschnitt 2).
 - `golang.org/x/text` (Unicode-Normalisierung und Groß/Klein-Faltung für Dateinamen) und `golang.org/x/sys` (erweiterte Dateiattribute, z. B. `lastuseddate` unter macOS). Beide vom Go-Team, ohne cgo.
 - **`CGO_ENABLED=0`**, damit das Programm für alle Plattformen von einem Rechner aus gebaut werden kann.
 - Jede weitere Abhängigkeit braucht einen Grund.

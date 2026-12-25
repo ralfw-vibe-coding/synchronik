@@ -3,17 +3,18 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"sort"
-	"strings"
 
 	"synchronik/internal/config"
 	"synchronik/internal/engine"
 	"synchronik/internal/git"
+	"synchronik/internal/plan"
 	"synchronik/internal/state"
 )
 
@@ -31,6 +32,18 @@ Commands:
   sync [<folder>...]
               Run one sync pass for the given folders, or for all registered
               folders of the profile. Exit code 0 only if all are synced.
+  watch [<folder>...]
+              Keep synchronizing until stopped (Ctrl-C): a pass per folder every
+              synk.interval (default 1m), and as soon as changes have settled.
+  status [--json] [<folder>...]
+              Show the result of the last pass, without running one.
+  pause [<folder>...]
+              Stop synchronizing until "synk resume".
+  resume [<folder>...]
+              Continue synchronizing.
+  remove <folder>
+              Stop synchronizing a folder and unregister it from the profile.
+              The folder and its files stay as they are.
   conflicts [<folder>...]
               List open conflicted copies, grouped by original file. A conflict
               is resolved when its copy is deleted or renamed.
@@ -69,6 +82,14 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return cmdAdd(ctx, *profile, fs.Args()[1:], stdout, stderr)
 	case "sync":
 		return cmdSync(ctx, *profile, fs.Args()[1:], stdout, stderr)
+	case "watch":
+		return cmdWatch(ctx, *profile, fs.Args()[1:], stdout, stderr)
+	case "status":
+		return cmdStatus(ctx, *profile, fs.Args()[1:], stdout, stderr)
+	case "pause", "resume":
+		return cmdPause(ctx, *profile, cmd == "pause", fs.Args()[1:], stdout, stderr)
+	case "remove":
+		return cmdRemove(*profile, fs.Args()[1:], stdout, stderr)
 	case "conflicts":
 		return cmdConflicts(ctx, *profile, fs.Args()[1:], stdout, stderr)
 	case "deletions":
@@ -233,7 +254,10 @@ func cmdConflicts(ctx context.Context, profile string, args []string, stdout, st
 		for _, o := range origs {
 			fmt.Fprintf(stdout, "  %s\n", o)
 			for _, c := range open[o] {
-				fmt.Fprintf(stdout, "    %s\n", c)
+				fmt.Fprintf(stdout, "    %s\n", c.Copy)
+				if why := explainConflict(c); why != "" {
+					fmt.Fprintf(stdout, "      %s\n", why)
+				}
 			}
 		}
 	}
@@ -301,6 +325,35 @@ func cmdDeletions(ctx context.Context, profile string, args []string, stdout, st
 	return code
 }
 
+// explainConflict says in plain English why a conflicted copy exists and how to avoid it (F34).
+func explainConflict(c plan.ConflictInfo) string {
+	kept := "The version that kept the name"
+	if c.By != "" {
+		kept += " is by " + c.By
+		if !c.At.IsZero() {
+			kept += " (" + c.At.Local().Format("2006-01-02 15:04") + ")"
+		}
+	}
+	kept += "."
+	switch c.Cause {
+	case plan.CauseConcurrentEdit:
+		return "Changed at the same time on two computers. " + kept +
+			" Tip: agree who edits which file, and keep synk running so changes travel quickly."
+	case plan.CauseStaleSave:
+		return "Saved in a program that still showed an older version, after a newer one had arrived. " + kept +
+			" Tip: when a newer version arrives, close the file and open it again before editing."
+	case plan.CauseEditedWhileDeferred:
+		return "Changed while a newer version waited for the file to be closed. " + kept +
+			" Tip: close a file when you are done, so newer versions can arrive."
+	case plan.CauseCaseCollision:
+		return "Two names that differ only in upper/lower case; macOS and Windows can only keep one. " + kept +
+			" Tip: use clearly different names."
+	case plan.CauseFileVsFolder:
+		return "A file and a folder with the same name. " + kept + " Tip: use different names."
+	}
+	return ""
+}
+
 func plural(n int, one, many string) string {
 	if n == 1 {
 		return one
@@ -315,15 +368,128 @@ func printResult(w io.Writer, dir string, r state.Result) {
 	}
 	fmt.Fprintln(w, line)
 	for _, m := range r.Messages {
-		parts := []string{m.Code}
-		if m.Path != "" {
-			parts = append(parts, m.Path)
-		}
-		if m.Detail != "" {
-			parts = append(parts, strings.TrimSpace(m.Detail))
-		}
-		fmt.Fprintln(w, "  "+strings.Join(parts, ": "))
+		fmt.Fprintln(w, "  "+m.String())
 	}
+}
+
+func cmdStatus(ctx context.Context, profile string, args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("synk status", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	asJSON := fs.Bool("json", false, "print the results as JSON (codes and parameters, N6)")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	dirs, err := folders(profile, fs.Args())
+	if err != nil {
+		fmt.Fprintf(stderr, "synk: %v\n", err)
+		return 1
+	}
+	eng := engine.New(git.Git{}, version)
+	out := statusOutput{Profile: profile, Watching: watching(profile)}
+	for _, d := range dirs {
+		abs, err := filepath.Abs(d)
+		if err != nil {
+			abs = d
+		}
+		out.Repos = append(out.Repos, eng.Status(ctx, abs))
+	}
+	if *asJSON {
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(out); err != nil {
+			fmt.Fprintf(stderr, "synk: %v\n", err)
+			return 1
+		}
+		return 0
+	}
+	if !out.Watching {
+		fmt.Fprintf(stdout, "synk watch is not running for profile %q\n", profile)
+	}
+	for _, r := range out.Repos {
+		printResult(stdout, r.Repo, r)
+		if !r.Time.IsZero() {
+			fmt.Fprintf(stdout, "  last pass: %s\n", r.Time.Local().Format("2006-01-02 15:04:05"))
+		}
+	}
+	return 0
+}
+
+// statusOutput is the JSON of "synk status --json", read by the GUI.
+type statusOutput struct {
+	Profile  string         `json:"profile"`
+	Watching bool           `json:"watching"` // a "synk watch" process runs for the profile
+	Repos    []state.Result `json:"repos"`
+}
+
+// watching reports whether "synk watch" holds the profile's watch lock.
+func watching(profile string) bool {
+	profDir, err := profileDir(profile)
+	if err != nil {
+		return false
+	}
+	return state.Held(filepath.Join(profDir, "watch"))
+}
+
+func cmdPause(ctx context.Context, profile string, pause bool, args []string, stdout, stderr io.Writer) int {
+	dirs, err := folders(profile, args)
+	if err != nil {
+		fmt.Fprintf(stderr, "synk: %v\n", err)
+		return 1
+	}
+	eng := engine.New(git.Git{}, version)
+	code := 0
+	for _, d := range dirs {
+		abs, err := filepath.Abs(d)
+		if err != nil {
+			abs = d
+		}
+		verb := "resumed"
+		if pause {
+			verb = "paused"
+			err = eng.Pause(ctx, abs)
+		} else {
+			err = eng.Resume(ctx, abs)
+		}
+		if err != nil {
+			fmt.Fprintf(stderr, "synk: %s: %v\n", abs, err)
+			code = 1
+			continue
+		}
+		fmt.Fprintf(stdout, "%s: %s\n", abs, verb)
+	}
+	return code
+}
+
+func cmdRemove(profile string, args []string, stdout, stderr io.Writer) int {
+	if len(args) != 1 {
+		fmt.Fprintln(stderr, "usage: synk remove <folder>")
+		return 2
+	}
+	abs, err := filepath.Abs(args[0])
+	if err != nil {
+		fmt.Fprintf(stderr, "synk: %v\n", err)
+		return 1
+	}
+	profDir, err := profileDir(profile)
+	if err != nil {
+		fmt.Fprintf(stderr, "synk: %v\n", err)
+		return 1
+	}
+	cfg, err := config.Load(profDir)
+	if err != nil {
+		fmt.Fprintf(stderr, "synk: %v\n", err)
+		return 1
+	}
+	if !cfg.RemoveRepo(abs) {
+		fmt.Fprintf(stderr, "synk: %s is not registered in profile %q\n", abs, profile)
+		return 1
+	}
+	if err := config.Save(profDir, cfg); err != nil {
+		fmt.Fprintf(stderr, "synk: %v\n", err)
+		return 1
+	}
+	fmt.Fprintf(stdout, "%s: removed from profile %q; the folder and its files stay\n", abs, profile)
+	return 0
 }
 
 func profileDir(profile string) (string, error) {

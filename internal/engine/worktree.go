@@ -413,7 +413,7 @@ func (e Engine) finishDeferred(ctx context.Context, dir string, d state.Deferred
 	if err != nil {
 		return nil, false, fmt.Errorf("keeping local version of %s: %w", d.Path, err)
 	}
-	return []state.Message{{Code: MsgConflictCopyCreated, Path: d.Path, Detail: name}}, true, nil
+	return []state.Message{e.copyCreated(ctx, dir, d.Path, name, plan.CauseEditedWhileDeferred, "HEAD")}, true, nil
 }
 
 func (e Engine) indexEntries(ctx context.Context, dir, p string) (map[string]plan.Blob, error) {

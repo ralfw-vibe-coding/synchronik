@@ -119,7 +119,7 @@ func (e Engine) handleStaleSaves(ctx context.Context, dir, synkDir string, ready
 		}
 		handled[p] = true
 		copies = append(copies, name) // the settled save itself: commit it in this pass
-		msgs = append(msgs, state.Message{Code: MsgConflictCopyCreated, Path: p, Detail: name})
+		msgs = append(msgs, e.copyCreated(ctx, dir, p, name, plan.CauseStaleSave, "HEAD"))
 	}
 	if err := state.SaveArrivals(synkDir, arrivals); err != nil {
 		return ready, msgs, err

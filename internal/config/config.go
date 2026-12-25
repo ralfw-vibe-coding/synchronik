@@ -85,3 +85,14 @@ func (c *Config) AddRepo(r Repo) {
 	}
 	c.Repos = append(c.Repos, r)
 }
+
+// RemoveRepo removes the repo entry of a folder. It reports whether there was one.
+func (c *Config) RemoveRepo(path string) bool {
+	for i := range c.Repos {
+		if c.Repos[i].Path == path {
+			c.Repos = append(c.Repos[:i], c.Repos[i+1:]...)
+			return true
+		}
+	}
+	return false
+}

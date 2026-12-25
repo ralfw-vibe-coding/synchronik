@@ -81,7 +81,7 @@ func (e Engine) resolveMerge(ctx context.Context, dir, gitDir, local, remote str
 	}
 	moves, dirGroups := plan.CaseCollisionMoves(sortedKeys(current), inRemote)
 	for _, p := range moves {
-		res.Copies = append(res.Copies, plan.Copy{Orig: p, Side: plan.Local, Blob: current[p]})
+		res.Copies = append(res.Copies, plan.Copy{Orig: p, Side: plan.Local, Blob: current[p], Cause: plan.CauseCaseCollision})
 	}
 	if err := ix.removeFromIndex(ctx, dir, moves); err != nil {
 		return mergeResult{}, err
@@ -117,7 +117,11 @@ func (e Engine) resolveMerge(ctx context.Context, dir, gitDir, local, remote str
 			}
 			taken.add(name)
 			place = append(place, plan.Placement{Path: name, Blob: c.Blob})
-			mr.copies = append(mr.copies, state.Message{Code: MsgConflictCopyCreated, Path: c.Orig, Detail: name})
+			keeper := remote // the other side's version kept the name
+			if c.Side == plan.Remote {
+				keeper = local
+			}
+			mr.copies = append(mr.copies, e.copyCreated(ctx, dir, c.Orig, name, c.Cause, keeper))
 		}
 		if err := ix.addToIndex(ctx, dir, place); err != nil {
 			return mergeResult{}, err
@@ -209,6 +213,29 @@ func (e Engine) versionInfo(ctx context.Context, dir, commit, p string) (time.Ti
 	return time.Unix(sec, 0).Local(), who, nil
 }
 
+// copyCreated reports a new conflicted copy with its explanation (F34): the cause and
+// who made the version that kept the name, taken from keeper (a commit).
+func (e Engine) copyCreated(ctx context.Context, dir, orig, copyName, cause, keeper string) state.Message {
+	info := plan.ConflictInfo{Copy: copyName, Cause: cause}
+	if when, who, err := e.versionInfo(ctx, dir, keeper, orig); err == nil {
+		info.By, info.At = who, when
+	}
+	return state.Message{Code: MsgConflictCopyCreated, Path: orig, Detail: copyName, Params: info.Params()}
+}
+
+// conflictTrailers renders the explanations of the given copy messages as commit trailers.
+// only, if not nil, limits them to copies contained in the commit.
+func conflictTrailers(msgs []state.Message, only map[string]bool) []string {
+	var out []string
+	for _, m := range msgs {
+		if m.Code != MsgConflictCopyCreated || (only != nil && !only[m.Detail]) {
+			continue
+		}
+		out = append(out, plan.ConflictInfoFromParams(m.Detail, m.Params).Trailer())
+	}
+	return out
+}
+
 // takenSet holds the fold keys of all files and folders, so a new name collides
 // neither with a file nor with a folder, regardless of case.
 type takenSet map[string]bool
@@ -264,8 +291,10 @@ func (e Engine) openConflicts(ctx context.Context, dir string, skip []state.Mess
 	return msgs, nil
 }
 
-// Conflicts returns the open conflicted copies of the repository in dir, grouped by original.
-func (e Engine) Conflicts(ctx context.Context, dir string) (map[string][]string, error) {
+// Conflicts returns the open conflicted copies of the repository in dir, grouped by
+// original, each with its explanation from the commit that added it (F34). Copies made by
+// older versions of synk or by hand have no cause.
+func (e Engine) Conflicts(ctx context.Context, dir string) (map[string][]plan.ConflictInfo, error) {
 	head, err := e.revParse(ctx, dir, "HEAD")
 	if err != nil || head == "" {
 		return nil, err
@@ -274,5 +303,21 @@ func (e Engine) Conflicts(ctx context.Context, dir string) (map[string][]string,
 	if err != nil {
 		return nil, err
 	}
-	return plan.OpenConflicts(sortedKeys(files)), nil
+	out := map[string][]plan.ConflictInfo{}
+	for orig, copies := range plan.OpenConflicts(sortedKeys(files)) {
+		for _, c := range copies {
+			info := plan.ConflictInfo{Copy: c}
+			msg, err := e.run(ctx, dir, "--literal-pathspecs", "log", "-1", "--diff-merges=first-parent", "--diff-filter=A", "--format=%B", head, "--", c)
+			if err != nil {
+				return nil, err
+			}
+			for _, t := range plan.ParseConflictTrailers(msg) {
+				if t.Copy == c {
+					info = t
+				}
+			}
+			out[orig] = append(out[orig], info)
+		}
+	}
+	return out, nil
 }

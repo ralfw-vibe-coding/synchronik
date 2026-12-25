@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"synchronik/internal/plan"
 	"synchronik/internal/state"
 	"synchronik/internal/testenv"
 )
@@ -111,6 +112,10 @@ func TestA9_SavedWhileOpenGivesConflictCopy(t *testing.T) {
 	r := w.sync(b, state.Conflict)
 	if !hasMessage(r, MsgConflictCopyCreated, "Tabelle.xlsx") {
 		t.Fatalf("messages %+v", r.Messages)
+	}
+	checkCause(t, r, "Tabelle.xlsx", plan.CauseEditedWhileDeferred, "anna")
+	if st := b.Git("status", "--porcelain"); st != "" {
+		t.Errorf("copy not committed in the same pass: %q", st)
 	}
 	cp := copiesOf(b, "Tabelle.xlsx")
 	if b.Read("Tabelle.xlsx") != "v2 anna" || len(cp) != 1 || b.Read(cp[0]) != "v2 bernd" {
