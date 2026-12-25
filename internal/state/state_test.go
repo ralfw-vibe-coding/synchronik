@@ -84,3 +84,19 @@ func TestDeferredRoundTrip(t *testing.T) {
 		t.Error("file not removed")
 	}
 }
+
+func TestArrivalsTTL(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now()
+	in := map[string]Arrival{
+		"new.txt": {Path: "new.txt", Time: now.Add(-time.Hour), Old: "a"},
+		"old.txt": {Path: "old.txt", Time: now.Add(-48 * time.Hour), Old: "b"},
+	}
+	if err := SaveArrivals(dir, in); err != nil {
+		t.Fatal(err)
+	}
+	got, err := LoadArrivals(dir, now, 24*time.Hour)
+	if err != nil || len(got) != 1 || got["new.txt"].Old != "a" {
+		t.Fatalf("got %v %v", got, err)
+	}
+}

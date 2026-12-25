@@ -3,6 +3,7 @@ package fsx
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -50,5 +51,24 @@ func TestOpenFiles(t *testing.T) {
 	}
 	if runtime.GOOS == "darwin" && !got[openP] {
 		t.Error("open file not detected")
+	}
+}
+
+func TestLastOpened(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("macOS only")
+	}
+	p := filepath.Join(t.TempDir(), "f.txt")
+	os.WriteFile(p, []byte("x"), 0o644)
+	if _, ok := LastOpened(p); ok {
+		t.Error("never opened, but got a time")
+	}
+	// 2026-12-24 12:00:00 UTC = 1798113600 = 0x6B2D0940, nanoseconds 0.
+	if err := exec.Command("/usr/bin/xattr", "-wx", "com.apple.lastuseddate#PS", "40092D6B000000000000000000000000", p).Run(); err != nil {
+		t.Fatal(err)
+	}
+	got, ok := LastOpened(p)
+	if !ok || got.Unix() != 1798113600 {
+		t.Errorf("got %v %v", got, ok)
 	}
 }

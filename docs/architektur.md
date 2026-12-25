@@ -201,11 +201,22 @@ Geöffnete Dateien werden **zurückgestellt:**
 - **Zurückgestellt wird** außer bei geöffneten Dateien auch, wenn die Datei lokal geändert, aber noch nicht committet ist (Ruhezeit läuft) oder als neue, noch nicht committete Datei einer eingehenden gleichnamigen Datei im Weg steht. Bisher hätte das die ganze Aktualisierung blockiert.
 - **Abschluss** zu Beginn jedes Durchlaufs, sobald die Datei geschlossen ist und die Ruhezeit abgelaufen ist. Unverändert (gleicher Inhalt wie vorher): neue Fassung schreiben. Lokal gelöscht: neue Fassung schreiben (Ändern gewinnt). Lokal geändert: die lokale Datei wird zur Konfliktkopie umbenannt (Zeit = ihre `mtime`, Benutzer = `user.name`), dann wird die neue Fassung geschrieben. Die Kopie wird nach der Ruhezeit wie jede neue Datei committet.
 - **`lsof`** läuft nur für die Dateien, die eine eingehende Änderung betrifft, mit einer Zeitgrenze von 5 Sekunden (Netzlaufwerke können `lsof` blockieren). Ohne `lsof`, bei Zeitüberschreitung oder Fehler bleibt nur die Erkennung über Sperrdateien. Dann meldet synk `open_file_check_unavailable` mit dem Grund. Die Aktualisierung läuft trotzdem, der Status ändert sich nicht, aber die GUI kann darauf hinweisen.
-- Meldungscodes: `update_deferred` (Pfad), `waiting_for_quiet_time` (Anzahl), `open_file_check_unavailable` (Grund). Status `pending`, solange etwas wartet und sonst nichts zu tun ist.
+- Meldungscodes: `update_deferred` (Pfad), `waiting_for_quiet_time` (Anzahl), `open_file_check_unavailable` (Grund), `stale_save_merged` (Pfad). Status `pending`, solange etwas wartet und sonst nichts zu tun ist.
 
-**Restrisiko:** Manche Mac-Programme (Vorschau, TextEdit, Pages) halten Dateien nicht offen und legen keine Sperrdatei an. Sie sind nicht als geöffnet erkennbar. Solche Programme bemerken Änderungen auf der Platte meist selbst und laden neu oder fragen nach. Speichert ein Programm trotzdem einen alten Stand über die neue Fassung, entsteht eine normale Änderung. Die überschriebene Fassung bleibt in der Historie erhalten. Dropbox hat dieselbe Lücke.
+**Speichern auf altem Stand** (MVP-Schritt 6c): Viele Programme lesen eine Datei, schließen sie wieder und halten den Inhalt im Speicher, ohne Sperrdatei und ohne offenen Handle (z. B. GridCraft, vermutlich auch Vorschau, TextEdit, Pages). Sie sind nicht als geöffnet erkennbar, und Sperren will synk bewusst nicht einführen. Speichert ein solches Programm nach einer eingehenden Änderung, schreibt es seinen alten Stand über die neue Fassung („verlorenes Update“). synk erkennt das im Nachhinein:
+- **Ankunft vermerken:** Schreibt synk eine neue Fassung über eine vorhandene Datei, merkt es sich Zeit, bisherigen Inhalt (Blob) und wann die alte Fassung zuletzt in einem Programm geöffnet wurde (`.git/synk/arrivals.json`, Einträge verfallen nach 24 Stunden). Den Öffnungszeitpunkt liefert macOS im erweiterten Attribut `com.apple.lastuseddate#PS`. Er muss **vor** dem Schreiben gelesen werden, weil Git die Datei ersetzt und das Attribut dabei verloren geht.
+- **Regel:** Ein lokales Speichern gilt als „auf altem Stand“, wenn die alte Fassung vor der Ankunft in einem Programm geöffnet war, die Datei seither nicht wieder geöffnet wurde und nach der Ankunft gespeichert wurde. Dateien, die nie in einem Programm geöffnet wurden (Skripte, KI-Agenten), sind nicht betroffen.
+- **Folge:** Textdateien werden zusammengeführt (Basis = alte Fassung, `git merge-file`). Verschiedene Stellen ergeben keine Kopie, beide Änderungen bleiben (`stale_save_merged`, committet im nächsten Durchlauf). Speichert das Programm später erneut auf demselben alten Stand, wird wieder zusammengeführt. Bei Überschneidung oder Binärdateien wird das lokale Speichern zur Konfliktkopie, die neue Fassung behält den Namen (Regel aus 6.4).
+- **Grenzen:** Bisher nur macOS. Für Windows ist „Zuletzt verwendet“ (Verknüpfungen mit Zeitstempel) zu prüfen (Schritt 11). Programme, die das Öffnen nicht beim System vermerken, bleiben unerkannt. Die überschriebene Fassung steht dann aber in der Historie. Lädt ein Programm die neue Fassung selbst nach und wird danach gespeichert, entsteht unter Umständen eine unnötige Kopie. Das ist lästig, aber sicher.
 
-**Zu testen:** Eine Matrix mit echten Programmen auf Mac und Windows (Word, Excel, PowerPoint, LibreOffice, Acrobat/Vorschau, Bildbearbeitung): Welche Stufe erkennt was?
+**Prüfmatrix** (Handtests mit echten Programmen, Stand 2026-12-25):
+
+| Programm | System | Sperrdatei | Handle offen | Ergebnis |
+|---|---|---|---|---|
+| Excel | macOS | ja (`~$…`) | nicht geprüft | erkannt: Update zurückgestellt; nach Schließen ohne Speichern kommt die neue Fassung; gespeichert → Konfliktkopie |
+| GridCraft | macOS | nein | nein | nicht erkennbar; Speichern überschrieb die neuere Fassung (vor 6c). `lastuseddate` wird gesetzt. Mit 6c erkannt: gespeichert → Konfliktkopie, neuere Fassung behält den Namen (Handtest bestanden) |
+
+Offen: Word, PowerPoint, LibreOffice, Acrobat, Vorschau, TextEdit, Pages, Bildbearbeitung; Windows insgesamt. Hinweis für Tests: Excel kann zwei gleichnamige Dateien nicht gleichzeitig öffnen, deshalb auf der anderen Seite ein anderes Programm verwenden.
 
 ### 6.4 Namen der Konfliktkopien
 
@@ -290,6 +301,7 @@ Einstellungen, die für alle Beteiligten gleich gelten sollen, stehen in der Dat
 
 - Go-Standardbibliothek, so weit wie möglich.
 - `fsnotify` (Dateiüberwachung) und `go-keyring` (Schlüsselbund). Beide funktionieren ohne cgo.
+- `golang.org/x/text` (Unicode-Normalisierung und Groß/Klein-Faltung für Dateinamen) und `golang.org/x/sys` (erweiterte Dateiattribute, z. B. `lastuseddate` unter macOS). Beide vom Go-Team, ohne cgo.
 - **`CGO_ENABLED=0`**, damit das Programm für alle Plattformen von einem Rechner aus gebaut werden kann.
 - Jede weitere Abhängigkeit braucht einen Grund.
 

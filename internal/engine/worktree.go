@@ -183,9 +183,24 @@ func (e Engine) updateWorkTree(ctx context.Context, dir, synkDir, target string)
 		}
 	}
 
+	// Files synk is about to replace: remember when they were last opened (stale saves).
+	oldBlobs := map[string]string{}
+	var replaced []string
+	for _, c := range changes {
+		_, isDeferred := newDefer[c.path]
+		if deferred[c.path] || isDeferred || c.oldOID == zeroOID || c.newOID == zeroOID {
+			continue
+		}
+		oldBlobs[c.path] = c.oldOID
+		replaced = append(replaced, c.path)
+	}
+	opened := openedBefore(dir, replaced)
+
 	if len(newDefer) == 0 && len(list) == 0 {
-		_, err := e.run(ctx, dir, "merge", "-q", "--ff-only", target)
-		return checkMsgs, err
+		if _, err := e.run(ctx, dir, "merge", "-q", "--ff-only", target); err != nil {
+			return checkMsgs, err
+		}
+		return checkMsgs, recordArrivals(synkDir, opened, oldBlobs)
 	}
 
 	keep := map[string]bool{}
@@ -241,6 +256,9 @@ func (e Engine) updateWorkTree(ctx context.Context, dir, synkDir, target string)
 	for _, p := range sortedKeys(newDefer) {
 		list = append(list, state.Deferred{Path: p, Old: newDefer[p]})
 		msgs = append(msgs, state.Message{Code: MsgUpdateDeferred, Path: p})
+	}
+	if err := recordArrivals(synkDir, opened, oldBlobs); err != nil {
+		return msgs, err
 	}
 	return msgs, state.SaveDeferred(synkDir, list)
 }
@@ -328,11 +346,17 @@ func (e Engine) processDeferred(ctx context.Context, dir, synkDir string) ([]sta
 			msgs = append(msgs, state.Message{Code: MsgUpdateDeferred, Path: d.Path})
 			continue
 		}
-		m, err := e.finishDeferred(ctx, dir, d, fi, exists)
+		opened := openedBefore(dir, []string{d.Path})
+		m, wrote, err := e.finishDeferred(ctx, dir, d, fi, exists)
 		if err != nil {
 			return msgs, still, err
 		}
 		msgs = append(msgs, m...)
+		if wrote && d.Old != "" {
+			if err := recordArrivals(synkDir, opened, map[string]string{d.Path: d.Old}); err != nil {
+				return msgs, still, err
+			}
+		}
 	}
 	return msgs, still, state.SaveDeferred(synkDir, keep)
 }
@@ -340,23 +364,23 @@ func (e Engine) processDeferred(ctx context.Context, dir, synkDir string) ([]sta
 // finishDeferred writes the new version of a deferred file. If the file was saved
 // locally in the meantime, the local version becomes a conflicted copy, because the
 // server version was there first (architecture 6.4).
-func (e Engine) finishDeferred(ctx context.Context, dir string, d state.Deferred, fi os.FileInfo, exists bool) ([]state.Message, error) {
+func (e Engine) finishDeferred(ctx context.Context, dir string, d state.Deferred, fi os.FileInfo, exists bool) (msgs []state.Message, wrote bool, err error) {
 	entries, err := e.indexEntries(ctx, dir, d.Path)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	idx, inIndex := entries[d.Path]
 	cur := ""
 	if exists {
 		out, err := e.run(ctx, dir, "--literal-pathspecs", "hash-object", "--", d.Path)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		cur = strings.TrimSpace(out)
 	}
 	if inIndex {
 		if _, err := e.run(ctx, dir, "--literal-pathspecs", "update-index", "--no-skip-worktree", "--", d.Path); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 	}
 	checkout := func() error {
@@ -367,39 +391,29 @@ func (e Engine) finishDeferred(ctx context.Context, dir string, d state.Deferred
 	switch {
 	case cur == d.Old: // unchanged locally: write the new version (the old one is in the history)
 		if inIndex {
-			return nil, checkout()
+			return nil, true, checkout()
 		}
 		if exists {
-			return nil, os.Remove(abs(dir, d.Path))
+			return nil, false, os.Remove(abs(dir, d.Path))
 		}
-		return nil, nil
+		return nil, false, nil
 	case cur == "": // deleted locally, changed on the server: the change wins
 		if inIndex {
-			return []state.Message{{Code: MsgModifiedFileKept, Path: d.Path}}, checkout()
+			return []state.Message{{Code: MsgModifiedFileKept, Path: d.Path}}, true, checkout()
 		}
-		return nil, nil
+		return nil, false, nil
 	case inIndex && cur == idx.OID: // same content as the server
-		return nil, nil
+		return nil, false, nil
 	case !inIndex: // deleted on the server, changed locally: the change wins, it is committed again
-		return []state.Message{{Code: MsgModifiedFileKept, Path: d.Path}}, nil
+		return []state.Message{{Code: MsgModifiedFileKept, Path: d.Path}}, false, nil
 	}
 
 	// Changed locally and on the server: keep the local version as a conflicted copy.
-	tracked, err := e.trackedFiles(ctx, dir)
+	name, err := e.keepAsConflictCopy(ctx, dir, d.Path)
 	if err != nil {
-		return nil, err
+		return nil, false, fmt.Errorf("keeping local version of %s: %w", d.Path, err)
 	}
-	taken := takenNames(tracked)
-	user := e.configGet(ctx, dir, "user.name")
-	when := fi.ModTime().Local()
-	name := plan.ConflictCopyName(d.Path, when, user, 1)
-	for n := 2; taken.has(name) || fileExists(abs(dir, name)); n++ {
-		name = plan.ConflictCopyName(d.Path, when, user, n)
-	}
-	if err := os.Rename(abs(dir, d.Path), abs(dir, name)); err != nil {
-		return nil, fmt.Errorf("keeping local version of %s: %w", d.Path, err)
-	}
-	return []state.Message{{Code: MsgConflictCopyCreated, Path: d.Path, Detail: name}}, checkout()
+	return []state.Message{{Code: MsgConflictCopyCreated, Path: d.Path, Detail: name}}, true, nil
 }
 
 func (e Engine) indexEntries(ctx context.Context, dir, p string) (map[string]plan.Blob, error) {

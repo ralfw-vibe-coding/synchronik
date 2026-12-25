@@ -134,7 +134,7 @@ func (e Engine) syncLocked(ctx context.Context, dir, gitDir string, r state.Resu
 	r.Messages = append(r.Messages, settingsMsgs...)
 
 	// 1. Commit local changes that have settled.
-	problems, err := e.commitLocal(ctx, dir, stillDeferred, settings)
+	problems, err := e.commitLocal(ctx, dir, synkDir, stillDeferred, settings)
 	if err != nil {
 		return fail(r, state.Error, MsgGitError, "", err)
 	}
@@ -185,7 +185,7 @@ func (e Engine) syncLocked(ctx context.Context, dir, gitDir string, r state.Resu
 		r.Status = state.Conflict
 	case hasCode(r.Messages, MsgCaseCollision, MsgDeletionsHeld, MsgUpdateBlocked, MsgRepoSettingsInvalid) || hasProblemCode(problems):
 		r.Status = state.Problem
-	case hasCode(r.Messages, MsgUpdateDeferred, MsgWaitingForQuiet):
+	case hasCode(r.Messages, MsgUpdateDeferred, MsgWaitingForQuiet, MsgStaleSaveMerged):
 		r.Status = state.Pending
 	default:
 		r.Status = state.Synced
@@ -196,7 +196,18 @@ func (e Engine) syncLocked(ctx context.Context, dir, gitDir string, r state.Resu
 // hasProblemCode reports messages from commitLocal that need the user (not just waiting).
 func hasProblemCode(msgs []state.Message) bool {
 	for _, m := range msgs {
-		if m.Code != MsgWaitingForQuiet {
+		switch m.Code {
+		case MsgWaitingForQuiet, MsgStaleSaveMerged, MsgConflictCopyCreated:
+		default:
+			return true
+		}
+	}
+	return false
+}
+
+func contains(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
 			return true
 		}
 	}
@@ -237,7 +248,7 @@ func foreignOperation(gitDir string) string {
 
 // commitLocal stages all acceptable local changes and commits them.
 // It returns messages for changes that were held back.
-func (e Engine) commitLocal(ctx context.Context, dir string, deferred map[string]bool, settings plan.RepoSettings) ([]state.Message, error) {
+func (e Engine) commitLocal(ctx context.Context, dir, synkDir string, deferred map[string]bool, settings plan.RepoSettings) ([]state.Message, error) {
 	out, err := e.run(ctx, dir, "status", "--porcelain=v1", "-z", "--untracked-files=all")
 	if err != nil {
 		return nil, err
@@ -277,6 +288,18 @@ func (e Engine) commitLocal(ctx context.Context, dir string, deferred map[string
 		kept = append(kept, p)
 	}
 	ready = kept
+
+	// Saves based on an older version than the one synk wrote (architecture 6.3).
+	ready, staleMsgs, err := e.handleStaleSaves(ctx, dir, synkDir, ready, stamps)
+	msgs = append(msgs, staleMsgs...)
+	if err != nil {
+		return msgs, err
+	}
+	for p := range stamps {
+		if !contains(ready, p) {
+			delete(stamps, p)
+		}
+	}
 	if err := e.stage(ctx, dir, ready); err != nil {
 		return msgs, err
 	}
