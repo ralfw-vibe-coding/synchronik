@@ -38,7 +38,9 @@ func (w *world) add(user string) *testenv.Clone {
 	if err != nil {
 		w.t.Fatalf("add %s: %v", user, err)
 	}
-	return w.env.Attach(user)
+	c := w.env.Attach(user)
+	c.Git("config", "synk.quietTime", "0") // scenario tests do not wait; A8 tests set their own
+	return c
 }
 
 // sync runs one pass and checks the expected status.

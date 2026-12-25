@@ -116,8 +116,17 @@ func (e Engine) syncLocked(ctx context.Context, dir, gitDir string, r state.Resu
 		}
 	}
 
-	// 1. Commit local changes.
-	problems, err := e.commitLocal(ctx, dir)
+	synkDir := filepath.Join(gitDir, "synk")
+
+	// 0. Finish incoming changes that waited for files to be closed (architecture 6.3).
+	deferredMsgs, stillDeferred, err := e.processDeferred(ctx, dir, synkDir)
+	if err != nil {
+		return fail(r, state.Error, MsgGitError, "", err)
+	}
+	r.Messages = append(r.Messages, deferredMsgs...)
+
+	// 1. Commit local changes that have settled.
+	problems, err := e.commitLocal(ctx, dir, stillDeferred)
 	if err != nil {
 		return fail(r, state.Error, MsgGitError, "", err)
 	}
@@ -125,7 +134,7 @@ func (e Engine) syncLocked(ctx context.Context, dir, gitDir string, r state.Resu
 
 	// 2.–4. Integrate with the server; retry when a push is rejected because someone was faster.
 	for attempt := 1; ; attempt++ {
-		act, res, done := e.integrate(ctx, dir, branch, r)
+		act, res, done := e.integrate(ctx, dir, synkDir, branch, r)
 		if done {
 			return res
 		}
@@ -163,12 +172,24 @@ func (e Engine) syncLocked(ctx context.Context, dir, gitDir string, r state.Resu
 	switch {
 	case len(created) > 0 || len(open) > 0:
 		r.Status = state.Conflict
-	case len(problems) > 0 || hasCode(r.Messages, MsgCaseCollision, MsgDeletionsHeld):
+	case hasCode(r.Messages, MsgCaseCollision, MsgDeletionsHeld, MsgUpdateBlocked) || hasProblemCode(problems):
 		r.Status = state.Problem
+	case hasCode(r.Messages, MsgUpdateDeferred, MsgWaitingForQuiet):
+		r.Status = state.Pending
 	default:
 		r.Status = state.Synced
 	}
 	return e.withHead(ctx, dir, r)
+}
+
+// hasProblemCode reports messages from commitLocal that need the user (not just waiting).
+func hasProblemCode(msgs []state.Message) bool {
+	for _, m := range msgs {
+		if m.Code != MsgWaitingForQuiet {
+			return true
+		}
+	}
+	return false
 }
 
 func hasCode(msgs []state.Message, codes ...string) bool {
@@ -205,12 +226,17 @@ func foreignOperation(gitDir string) string {
 
 // commitLocal stages all acceptable local changes and commits them.
 // It returns messages for changes that were held back.
-func (e Engine) commitLocal(ctx context.Context, dir string) ([]state.Message, error) {
+func (e Engine) commitLocal(ctx context.Context, dir string, deferred map[string]bool) ([]state.Message, error) {
 	out, err := e.run(ctx, dir, "status", "--porcelain=v1", "-z", "--untracked-files=all")
 	if err != nil {
 		return nil, err
 	}
-	changes := git.ParseStatusZ(out)
+	var changes []git.StatusEntry
+	for _, c := range git.ParseStatusZ(out) {
+		if !deferred[c.Path] {
+			changes = append(changes, c)
+		}
+	}
 	if len(changes) == 0 {
 		return nil, nil
 	}
@@ -224,8 +250,27 @@ func (e Engine) commitLocal(ctx context.Context, dir string) ([]state.Message, e
 	for _, p := range sel.Problems {
 		msgs = append(msgs, state.Message{Code: p.Code, Path: p.Path, Detail: p.Detail})
 	}
-	if err := e.stage(ctx, dir, sel.Stage); err != nil {
+
+	// Only files that have been left alone for the quiet time (A8).
+	ready, stamps, waiting := e.settledPaths(dir, sel.Stage, e.quietTime(ctx, dir))
+	if err := e.stage(ctx, dir, ready); err != nil {
 		return msgs, err
+	}
+	// A file that changed while it was being added is tried again in the next pass.
+	var changed []string
+	for p, st := range stamps {
+		if fi, err := os.Lstat(abs(dir, p)); err != nil || fi.Size() != st.size || !fi.ModTime().Equal(st.mod) {
+			changed = append(changed, p)
+		}
+	}
+	if len(changed) > 0 {
+		if err := e.unstage(ctx, dir, changed); err != nil {
+			return msgs, err
+		}
+		waiting += len(changed)
+	}
+	if waiting > 0 {
+		msgs = append(msgs, state.Message{Code: MsgWaitingForQuiet, Detail: strconv.Itoa(waiting)})
 	}
 
 	// Deletions always go into a commit of their own, so they can be held back (F13).
@@ -301,8 +346,36 @@ func (e Engine) stage(ctx context.Context, dir string, paths []string) error {
 // unstage resets the index entries of paths to HEAD; the work tree is not touched.
 func (e Engine) unstage(ctx context.Context, dir string, paths []string) error {
 	stdin := strings.Join(paths, "\x00") + "\x00"
+	if head, err := e.revParse(ctx, dir, "HEAD"); err != nil {
+		return err
+	} else if head == "" { // nothing committed yet: just drop them from the index
+		_, err := e.runIn(ctx, dir, stdin, "--literal-pathspecs", "rm", "-q", "--cached", "--ignore-unmatch", "--pathspec-from-file=-", "--pathspec-file-nul")
+		return err
+	}
 	_, err := e.runIn(ctx, dir, stdin, "--literal-pathspecs", "reset", "-q", "--pathspec-from-file=-", "--pathspec-file-nul")
 	return err
+}
+
+// settledPaths filters paths to those that may be committed now and records size and
+// modification time of the files, to detect changes during "git add".
+func (e Engine) settledPaths(dir string, paths []string, quiet time.Duration) (ready []string, stamps map[string]stamp, waiting int) {
+	now := time.Now()
+	stamps = map[string]stamp{}
+	for _, p := range paths {
+		fi, err := os.Lstat(abs(dir, p))
+		if err == nil {
+			if !settled(fi, abs(dir, p), now, quiet) {
+				waiting++
+				continue
+			}
+			stamps[p] = stamp{fi.Size(), fi.ModTime()}
+		} else if !deletionSettled(dir, p, now, quiet) {
+			waiting++
+			continue
+		}
+		ready = append(ready, p)
+	}
+	return ready, stamps, waiting
 }
 
 // stagedChanges lists what is staged relative to HEAD, with rename detection.
@@ -321,7 +394,7 @@ func (e Engine) stagedChanges(ctx context.Context, dir string) ([]git.NameStatus
 
 // integrate brings local and remote together (fetch, decide, fast-forward or merge).
 // done=true means the pass ends with res; otherwise act says whether a push is needed.
-func (e Engine) integrate(ctx context.Context, dir, branch string, r state.Result) (act plan.Action, res state.Result, done bool) {
+func (e Engine) integrate(ctx context.Context, dir, synkDir, branch string, r state.Result) (act plan.Action, res state.Result, done bool) {
 	remoteRef := "refs/remotes/origin/" + branch
 	incomingRef := "refs/synk/incoming/" + branch
 
@@ -397,13 +470,15 @@ func (e Engine) integrate(ctx context.Context, dir, branch string, r state.Resul
 		r.Messages = append(r.Messages, state.Message{Code: MsgHistoryRewritten})
 		return act, e.withHead(ctx, dir, r), true
 	case plan.ActFastForward:
-		if _, err := e.run(ctx, dir, "merge", "-q", "--ff-only", remoteRef); err != nil {
+		msgs, err := e.updateWorkTree(ctx, dir, synkDir, newRemote)
+		r.Messages = append(r.Messages, msgs...)
+		if err != nil {
 			r.Status = state.Problem
 			r.Messages = append(r.Messages, state.Message{Code: MsgUpdateBlocked, Detail: errText(err)})
 			return act, e.withHead(ctx, dir, r), true
 		}
 	case plan.ActMerge:
-		res, stop := e.merge(ctx, dir, remoteRef, r)
+		res, stop := e.merge(ctx, dir, synkDir, remoteRef, r)
 		if stop {
 			return act, res, true
 		}
@@ -415,12 +490,8 @@ func (e Engine) integrate(ctx context.Context, dir, branch string, r state.Resul
 // merge creates a merge commit of HEAD and the remote without touching the work tree
 // first (merge-tree), resolving conflicts into conflicted copies, then moves HEAD to it
 // with a fast-forward. Git refuses the fast-forward rather than overwrite unsaved files (I2).
-func (e Engine) merge(ctx context.Context, dir, remoteRef string, r state.Result) (state.Result, bool) {
-	gitDir, err := e.run(ctx, dir, "rev-parse", "--absolute-git-dir")
-	if err != nil {
-		return fail(r, state.Error, MsgGitError, "", err), true
-	}
-	m, err := e.resolveMerge(ctx, dir, strings.TrimSpace(gitDir), "HEAD", remoteRef)
+func (e Engine) merge(ctx context.Context, dir, synkDir, remoteRef string, r state.Result) (state.Result, bool) {
+	m, err := e.resolveMerge(ctx, dir, filepath.Dir(synkDir), "HEAD", remoteRef)
 	if err != nil {
 		return fail(r, state.Error, MsgGitError, "", err), true
 	}
@@ -442,7 +513,9 @@ func (e Engine) merge(ctx context.Context, dir, remoteRef string, r state.Result
 		return fail(r, state.Error, MsgGitError, "", err), true
 	}
 	commit := strings.TrimSpace(commitOut)
-	if _, err := e.run(ctx, dir, "merge", "-q", "--ff-only", commit); err != nil {
+	msgs, err := e.updateWorkTree(ctx, dir, synkDir, commit)
+	r.Messages = append(r.Messages, msgs...)
+	if err != nil {
 		r.Status = state.Problem
 		r.Messages = append(r.Messages, state.Message{Code: MsgUpdateBlocked, Detail: errText(err)})
 		return e.withHead(ctx, dir, r), true

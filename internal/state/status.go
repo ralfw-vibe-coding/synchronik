@@ -10,6 +10,7 @@ import (
 // Status values of a repository (requirement F16).
 const (
 	Synced           = "synced"
+	Pending          = "pending"           // changes wait for the quiet time or for a file to be closed
 	Problem          = "problem"           // something needs user attention, sync continues for the rest
 	Conflict         = "conflict"          // conflicted copies exist or a conflict could not be handled
 	Offline          = "offline"           // server not reachable

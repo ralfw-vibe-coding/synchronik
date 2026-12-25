@@ -1,4 +1,4 @@
-# Synchronik - File storage for the age of AI
+# Synchronik - Cloud File Storage for the Age of AI
 
 **Synchronik (kurz: synk) ist eine Dateiablage wie Dropbox mit eingebauter 'Zeitmaschine' und der Möglichkeit für parallele Arbeit mit KI. Und die Kosten sind nur von der benötigten Datenmenge abhängig.**
 

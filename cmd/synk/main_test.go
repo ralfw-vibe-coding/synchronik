@@ -48,6 +48,9 @@ func TestAddAndSync(t *testing.T) {
 			t.Fatalf("add %s: exit %d: %s", u, code, errOut.String())
 		}
 	}
+	for _, u := range []string{"anna", "bernd"} {
+		env.Attach(u).Git("config", "synk.quietTime", "0")
+	}
 	env.Attach("anna").Write("hallo.txt", "hallo\n")
 
 	var out, errOut bytes.Buffer

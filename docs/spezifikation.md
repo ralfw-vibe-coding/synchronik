@@ -71,7 +71,7 @@ Die Spalte **MVP** zeigt, was in die erste Version gehört (siehe Abschnitt 6).
 | F13 | **Massenlöschung:** Ab einer Schwelle (Standard 50 Dateien, pro Ordner einstellbar) werden Löschungen zurückgehalten, Änderungen und neue Dateien gehen trotzdem durch. Der Nutzer bestätigt die Löschungen oder nimmt sie zurück. Verschiebungen zählen nicht als Löschung. Ist der ganze Repo-Ordner verschwunden, pausiert der Sync. | ja |
 | F14 | **Nur-Lese-Repos:** Es werden nur Änderungen vom Server geholt. Lokale Änderungen werden nicht committet, sondern gemeldet. | ja |
 | F15 | **Lokaler Schreibschutz** für Nur-Lese-Repos (Dateien schreibgeschützt setzen) | später |
-| F16 | **Status:** synchron, läuft, Konflikt, Problem, offline, pausiert. Abfragbar als Text und JSON. | ja |
+| F16 | **Status:** synchron, läuft, wartet (Ruhezeit, geöffnete Datei), Konflikt, Problem, offline, pausiert. Abfragbar als Text und JSON. | ja |
 | F17 | **Symbol** in Menüleiste/Taskleiste, Benachrichtigungen nur bei Problemen | später (GUI) |
 | F18 | **Markierungen:** benannte Git-Tags („Angebot verschickt“) | später |
 | F19 | **Zeitleiste** mit Markierungen und automatischen Sicherungspunkten, einzelne Dateien auf früheren Stand zurückholen | später |

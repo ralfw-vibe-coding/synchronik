@@ -63,3 +63,24 @@ func TestStatus_SaveLoad(t *testing.T) {
 		t.Fatalf("got %+v, %v", got, err)
 	}
 }
+
+func TestDeferredRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	if d, err := LoadDeferred(dir); err != nil || d != nil {
+		t.Fatalf("empty: %v %v", d, err)
+	}
+	in := []Deferred{{Path: "b.xlsx", Old: "abc"}, {Path: "a.docx", Old: ""}}
+	if err := SaveDeferred(dir, in); err != nil {
+		t.Fatal(err)
+	}
+	out, err := LoadDeferred(dir)
+	if err != nil || len(out) != 2 || out[0].Path != "a.docx" {
+		t.Fatalf("got %v %v", out, err)
+	}
+	if err := SaveDeferred(dir, nil); err != nil {
+		t.Fatal(err)
+	}
+	if d, _ := LoadDeferred(dir); d != nil {
+		t.Error("file not removed")
+	}
+}

@@ -188,11 +188,20 @@ Zwei Fälle sind zu unterscheiden:
 | 2. Offene Dateihandles | `lsof` für die betroffenen Dateien (wenige pro Durchlauf, daher günstig) | Restart Manager API (`rstrtmgr.dll`, ohne cgo nutzbar): fragt nur ab, stört kein Programm | Programme, die die Datei offen halten (Office, Acrobat, viele andere) |
 
 Geöffnete Dateien werden **zurückgestellt:**
-- Der zusammengeführte Commit wird trotzdem übernommen. Die Datei bleibt aber im Arbeitsordner auf dem alten Stand und wird in `state.json` als zurückgestellt vermerkt.
+- Der zusammengeführte Commit wird trotzdem übernommen. Die Datei bleibt aber im Arbeitsordner auf dem alten Stand und wird in `.git/synk/deferred.json` als zurückgestellt vermerkt.
 - Zurückgestellte Dateien gelten nicht als lokale Änderung, sie werden also nicht versehentlich als „Rückänderung“ committet.
 - Jeder Durchlauf prüft sie erneut. Ist die Datei geschlossen und unverändert, wird die neue Fassung geschrieben. Wurde sie inzwischen lokal gespeichert, entsteht eine Konfliktkopie.
 
 **Regel für alle Konflikte:** Die Fassung, die zuerst auf dem Server war, behält den Dateinamen. Die andere wird zur Konfliktkopie.
+
+**Umsetzung** (MVP-Schritt 6):
+- **Ruhezeit:** `synk.quietTime` in der lokalen Git-Konfiguration (Go-Dauer wie `2m`, `30s`; Standard 2 Minuten). Maßgeblich ist die jüngste Änderungszeit einer Datei. Auf macOS und Linux ist das das Maximum aus `mtime` und `ctime`, denn `ctime` lässt sich beim Kopieren nicht zurückdatieren. Windows kennt keine `ctime`, dort zählt `mtime` plus die Prüfung auf Freigabeverletzung. Für gelöschte Dateien gilt die Änderungszeit des nächsten vorhandenen Ordners, denn Löschen und Umbenennen ändern den Ordner. So wird das kurze Verschwinden einer Datei beim „sicheren Speichern“ (neu schreiben, alt löschen, umbenennen) nicht als Löschung committet. Wartende Änderungen: Status `pending`, Meldung `waiting_for_quiet_time` mit Anzahl.
+- **Nachprüfung:** Größe und `mtime` jeder Datei werden vor `git add` festgehalten. Hat sich eine Datei danach geändert, wird sie wieder aus dem Index genommen und im nächsten Durchlauf erneut versucht.
+- **Zurückstellen ohne fremdes Zutun von Git:** Git überschreibt beim Vorspulen auch Dateien mit `skip-worktree`. Deshalb aktualisiert synk den Arbeitsordner auf einen **Zwischenbaum**: den neuen Stand, in dem die zurückgestellten Dateien ihren bisherigen Eintrag behalten (`read-tree -m -u HEAD <zwischenbaum>`). Git hat für sie nichts zu tun und fasst sie nicht an. Danach setzt synk Index und `HEAD` auf den echten neuen Stand. Die zurückgestellten Dateien bekommen im Index die neue Fassung mit `skip-worktree`, damit sie nicht als lokale Änderung zählen. Ist eine Datei auf dem Server gelöscht, verschwindet sie aus dem Index. Bis zum Abschluss überspringt synk sie beim Committen.
+- **Zurückgestellt wird** außer bei geöffneten Dateien auch, wenn die Datei lokal geändert, aber noch nicht committet ist (Ruhezeit läuft) oder als neue, noch nicht committete Datei einer eingehenden gleichnamigen Datei im Weg steht. Bisher hätte das die ganze Aktualisierung blockiert.
+- **Abschluss** zu Beginn jedes Durchlaufs, sobald die Datei geschlossen ist und die Ruhezeit abgelaufen ist. Unverändert (gleicher Inhalt wie vorher): neue Fassung schreiben. Lokal gelöscht: neue Fassung schreiben (Ändern gewinnt). Lokal geändert: die lokale Datei wird zur Konfliktkopie umbenannt (Zeit = ihre `mtime`, Benutzer = `user.name`), dann wird die neue Fassung geschrieben. Die Kopie wird nach der Ruhezeit wie jede neue Datei committet.
+- **`lsof`** läuft nur für die Dateien, die eine eingehende Änderung betrifft, mit einer Zeitgrenze von 5 Sekunden (Netzlaufwerke können `lsof` blockieren). Ohne `lsof` bleibt nur die Erkennung über Sperrdateien.
+- Meldungscodes: `update_deferred` (Pfad), `waiting_for_quiet_time` (Anzahl). Status `pending`, solange etwas wartet und sonst nichts zu tun ist.
 
 **Restrisiko:** Manche Mac-Programme (Vorschau, TextEdit, Pages) halten Dateien nicht offen und legen keine Sperrdatei an. Sie sind nicht als geöffnet erkennbar. Solche Programme bemerken Änderungen auf der Platte meist selbst und laden neu oder fragen nach. Speichert ein Programm trotzdem einen alten Stand über die neue Fassung, entsteht eine normale Änderung. Die überschriebene Fassung bleibt in der Historie erhalten. Dropbox hat dieselbe Lücke.
 
