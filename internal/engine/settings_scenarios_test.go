@@ -21,7 +21,7 @@ func TestF10_DefaultMaxFileSize(t *testing.T) {
 	if !hasMessage(r, MsgFileTooLarge, "video.mov") {
 		t.Fatalf("messages %+v", r.Messages)
 	}
-	if got := a.Git("ls-files"); got != "klein.txt\n" {
+	if got := tracked(a); got != "klein.txt\n" {
 		t.Errorf("tracked: %q", got)
 	}
 	if !a.Exists("video.mov") {

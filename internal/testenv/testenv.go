@@ -49,6 +49,7 @@ func New(t testing.TB) *Env {
 	e.run(root, "config", "--global", "init.defaultBranch", "main")
 	e.run(root, "config", "--global", "core.autocrlf", "false")
 	e.run(root, "init", "--bare", "-q", e.Remote)
+	e.run(e.Remote, "config", "uploadpack.allowFilter", "true") // partial clone, like GitLab
 	return e
 }
 

@@ -21,7 +21,20 @@ type world struct {
 	eng Engine
 }
 
+// newWorld creates a server repository that was already set up by synk: it holds the
+// .gitattributes with the LFS rules, so clones start without changes of their own.
 func newWorld(t *testing.T) *world {
+	w := newEmptyWorld(t)
+	seed := w.env.Clone("seed")
+	seed.Write(".gitattributes", plan.UpsertManagedBlock("", plan.AttributesBlock()))
+	seed.Git("add", ".gitattributes")
+	seed.Git("commit", "-q", "-m", "set up")
+	seed.Git("push", "-q", "origin", "HEAD:main")
+	return w
+}
+
+// newEmptyWorld creates a server repository without any commit.
+func newEmptyWorld(t *testing.T) *world {
 	env := testenv.New(t)
 	eng := New(env.Git, "test")
 	eng.Host = "testhost"
@@ -274,11 +287,11 @@ func TestA15_UmlautNamesAreNormalized(t *testing.T) {
 	a, b := w.add("anna"), w.add("bernd")
 	a.Write("Mu\u0308ller.txt", "x\n") // NFD
 	w.sync(a, state.Synced)
-	if got := a.Git("ls-files"); got != "Müller.txt\n" {
+	if got := tracked(a); got != "Müller.txt\n" {
 		t.Errorf("anna tracks %q, want NFC", got)
 	}
 	w.sync(b, state.Synced)
-	if got := b.Git("ls-files"); got != "Müller.txt\n" {
+	if got := tracked(b); got != "Müller.txt\n" {
 		t.Errorf("bernd tracks %q", got)
 	}
 }

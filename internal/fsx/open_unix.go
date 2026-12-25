@@ -18,11 +18,11 @@ const lsofTimeout = 5 * time.Second
 // keeps others from reading it. Unix systems do not lock files, so this is never true.
 func BeingWritten(path string) bool { return false }
 
-// OpenFiles reports which of the given files are held open by some process, using lsof.
-// An error means the check could not be done (no lsof, timeout); the result is then
-// incomplete and only the lock file check applies.
-func OpenFiles(ctx context.Context, paths []string) (map[string]bool, error) {
-	open := map[string]bool{}
+// OpenFiles reports which of the given files are held open, and by which processes
+// (command names), using lsof. An error means the check could not be done (no lsof,
+// timeout); the result is then incomplete and only the lock file check applies.
+func OpenFiles(ctx context.Context, paths []string) (map[string][]string, error) {
+	open := map[string][]string{}
 	if len(paths) == 0 {
 		return open, nil
 	}
@@ -32,7 +32,7 @@ func OpenFiles(ctx context.Context, paths []string) (map[string]bool, error) {
 	}
 	// lsof reports resolved paths (e.g. /private/var on macOS).
 	byReal := map[string]string{}
-	args := []string{"-w", "-F", "n", "--"}
+	args := []string{"-w", "+c", "0", "-F", "cn", "--"} // full command names
 	for _, p := range paths {
 		real, err := filepath.EvalSymlinks(p)
 		if err != nil {
@@ -55,10 +55,14 @@ func OpenFiles(ctx context.Context, paths []string) (map[string]bool, error) {
 	if err != nil && !(errors.As(err, &ee) && ee.ExitCode() == 1) { // exit 1: none open
 		return open, fmt.Errorf("lsof failed: %v", err)
 	}
+	// Records: "p<pid>", "c<command>", then "f<fd>" and "n<name>" per open file.
+	command := ""
 	for _, line := range strings.Split(string(out), "\n") {
-		if name, ok := strings.CutPrefix(line, "n"); ok {
+		if c, ok := strings.CutPrefix(line, "c"); ok {
+			command = c
+		} else if name, ok := strings.CutPrefix(line, "n"); ok {
 			if p, ok := byReal[name]; ok {
-				open[p] = true
+				open[p] = append(open[p], command)
 			}
 		}
 	}

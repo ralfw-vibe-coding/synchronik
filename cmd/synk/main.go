@@ -26,7 +26,7 @@ Usage:
   synk [--profile <name>] <command> [arguments]
 
 Commands:
-  add [--user-name <name>] [--user-email <email>] <url> <folder>
+  add [--full-history] [--user-name <name>] [--user-email <email>] <url> <folder>
               Clone a repository into a new, empty folder and register it
   sync [<folder>...]
               Run one sync pass for the given folders, or for all registered
@@ -104,11 +104,12 @@ func cmdAdd(ctx context.Context, profile string, args []string, stdout, stderr i
 	fs.SetOutput(stderr)
 	userName := fs.String("user-name", "", "author name for commits in this folder")
 	userEmail := fs.String("user-email", "", "author email for commits in this folder")
+	fullHistory := fs.Bool("full-history", false, "keep all versions of text files locally (default: only what is needed)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	if fs.NArg() != 2 {
-		fmt.Fprintln(stderr, "usage: synk add [--user-name <name>] [--user-email <email>] <url> <folder>")
+		fmt.Fprintln(stderr, "usage: synk add [--full-history] [--user-name <name>] [--user-email <email>] <url> <folder>")
 		return 2
 	}
 	profDir, err := profileDir(profile)
@@ -128,7 +129,7 @@ func cmdAdd(ctx context.Context, profile string, args []string, stdout, stderr i
 	}
 	dir, err := engine.New(git.Git{}, version).Add(ctx, engine.AddOptions{
 		Remote: remote, Dir: fs.Arg(1), Profile: profile,
-		UserName: *userName, UserEmail: *userEmail,
+		UserName: *userName, UserEmail: *userEmail, FullHistory: *fullHistory,
 	})
 	if err != nil {
 		fmt.Fprintf(stderr, "synk: add failed: %v\n", err)

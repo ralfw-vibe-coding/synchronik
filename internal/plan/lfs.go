@@ -2,6 +2,7 @@ package plan
 
 import (
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -45,4 +46,20 @@ func caseInsensitive(s string) string {
 		b.WriteString("[" + string(lo) + string(up) + "]")
 	}
 	return b.String()
+}
+
+// DefaultLFSPruneInterval is how often old LFS versions are removed from a clone (N2).
+const DefaultLFSPruneInterval = 24 * time.Hour
+
+// LFSPruneInterval parses git config synk.lfsPruneInterval (a Go duration).
+// Empty or invalid values give the default; 0 prunes after every pass.
+func LFSPruneInterval(configured string) time.Duration {
+	if configured == "" {
+		return DefaultLFSPruneInterval
+	}
+	d, err := time.ParseDuration(configured)
+	if err != nil || d < 0 {
+		return DefaultLFSPruneInterval
+	}
+	return d
 }

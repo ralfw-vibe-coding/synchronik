@@ -142,7 +142,7 @@ Alle Szenarien laufen automatisiert, die meisten gegen lokale Test-Repos, einige
 | A11 | Prozess wird mitten im Durchlauf beendet | nächster Durchlauf setzt sauber fort, nichts geht verloren |
 | A12 | Nur-Lese-Repo, Nutzer ändert lokal | nichts wird gepusht, Hinweis im Status |
 | A13 | Historie auf dem Server umgeschrieben | Sync hält an, Hinweis, keine lokalen Daten verloren |
-| A14 | 20-MB-PDF in 10 Versionen | Datei über LFS, lokal liegt nur eine Fassung (nach dem Aufräumen) |
+| A14 | 20-MB-PDF in 10 Versionen | Datei über LFS, lokal liegt nur eine Fassung (nach dem Aufräumen). Ein neuer Klon lädt alte Fassungen erst bei Bedarf |
 | A15 | Dateiname mit Umlaut, angelegt auf dem Mac | auf Windows identisch, keine Doppelung |
 | A16 | A, B und C ändern dieselbe Datei gleichzeitig | Original = Fassung, die zuerst ankam. Zwei Kopien mit den Namen der anderen beiden |
 | A17 | A ändert eine Datei, B löscht sie | Datei bleibt mit As Änderung erhalten, Hinweis im Status |

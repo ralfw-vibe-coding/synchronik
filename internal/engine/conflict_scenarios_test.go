@@ -12,15 +12,20 @@ import (
 	"synchronik/internal/testenv"
 )
 
-// files lists the tracked files of a clone.
+// files lists the tracked files of a clone, without the .gitattributes synk sets up.
 func files(c *testenv.Clone) []string {
-	out := strings.TrimSpace(c.Git("ls-files"))
+	out := strings.TrimSpace(tracked(c))
 	if out == "" {
 		return nil
 	}
 	f := strings.Split(out, "\n")
 	sort.Strings(f)
 	return f
+}
+
+// tracked is "git ls-files" without the .gitattributes synk sets up.
+func tracked(c *testenv.Clone) string {
+	return strings.Replace(c.Git("ls-files"), ".gitattributes\n", "", 1)
 }
 
 // copiesOf returns the conflicted copies of orig ("abc.txt" → "abc (conflict … user).txt").
@@ -221,7 +226,7 @@ func TestA18_SameNameDifferentCase(t *testing.T) {
 
 // Both create a new file with the same name: like a concurrent change.
 func TestConflict_SameNewFile(t *testing.T) {
-	w := newWorld(t)
+	w := newEmptyWorld(t)
 	a, b := w.add("anna"), w.add("bernd")
 	a.Write("todo.txt", "anna\n")
 	b.Write("todo.txt", "bernd\n")

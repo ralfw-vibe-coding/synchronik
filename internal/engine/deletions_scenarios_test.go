@@ -168,7 +168,7 @@ func TestFolderMissingPauses(t *testing.T) {
 
 // A folder whose .git is gone must never be synchronized into an enclosing repository.
 func TestMissingGitDirNeverUsesParentRepo(t *testing.T) {
-	w := newWorld(t)
+	w := newEmptyWorld(t)
 	a := w.add("anna")
 	parent := w.env.Clone("parent") // an unrelated repository around the folder
 	inner := filepath.Join(parent.Dir, "anna")

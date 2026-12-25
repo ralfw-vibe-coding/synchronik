@@ -114,6 +114,9 @@ Diese Einstellungen setzt `synk add` lokal im Repo und prüft sie bei jedem Durc
 | `user.name` / `user.email` | aus dem GitLab-Konto | Autor der Commits |
 | `pull.*`, `rebase.*` | nicht genutzt | synk führt selbst zusammen |
 | `fetch.prune` | `true` | aufräumen |
+| `lfs.fetchrecentrefsdays`, `lfs.fetchrecentcommitsdays`, `lfs.pruneoffsetdays` | `0` | `git lfs prune` behält nur, was der aktuelle Stand braucht und was noch nicht gepusht ist (N2) |
+| `lfs.locksverify` | `false` | keine Abfrage der Sperr-API, solange es keine Datei-Sperren gibt (F22) |
+| `synk.lfsPruneInterval` | Standard `24h` | wie oft alte LFS-Fassungen lokal aufgeräumt werden |
 
 ### 6.0 Ausschlüsse
 
@@ -149,6 +152,14 @@ Bewusst **nicht** in der Liste, also LFS: `rtf` (sieht aus wie Text, Zusammenfü
 Änderungen an der Liste gelten nur für künftige Commits. Bereits gespeicherte Versionen bleiben, wie sie sind.
 
 *Später, optional:* Textdateien über einer Größe (etwa 10 MB, z. B. große CSV-Exporte) zusätzlich per Pfad nach LFS.
+
+**Umsetzung** (MVP-Schritt 7):
+- **Klonen:** `synk add` klont partiell (`--filter=blob:none`, mit `--full-history` vollständig, F31) und ohne Checkout. Erst werden Einstellungen und LFS eingerichtet, dann die Dateien geschrieben. Sonst kämen Binärdateien als kleine Zeigerdateien an. `--no-local` sorgt dafür, dass lokale Pfade (Tests, Sandbox) wie ein Server behandelt werden. Der Test-Server braucht dafür `uploadpack.allowFilter`.
+- **LFS einrichten:** `git lfs install --local` setzt die Filter und den `pre-push`-Hook. Der Hook lädt die LFS-Dateien bei jedem Push hoch, auch wenn andere Git-Werkzeuge im Ordner pushen (F28). Die übrigen LFS-Hooks (`post-checkout`, `post-commit`, `post-merge`) dienen nur Datei-Sperren und starten bei jedem Commit und Checkout einen eigenen Prozess. synk entfernt sie. Jeder Durchlauf prüft Filter und Hook und richtet sie bei Bedarf neu ein, so werden auch ältere Klone nachgerüstet. Fehlt Git LFS, hält der Durchlauf an (`git_lfs_missing`, Status `error`). Sonst würden Zeigerdateien ausgecheckt und als vermeintliche Änderungen zurückcommittet.
+- **`.gitattributes`:** `synk add` schreibt den Block in den neuen Klon. Ist er schon da und aktuell, ändert sich nichts. Sonst committet der nächste Durchlauf die Datei wie jede andere Änderung. Legen zwei Personen gleichzeitig einen leeren Ordner an, schreiben beide denselben Inhalt, und das Zusammenführen geht ohne Konflikt.
+- **Aufräumen:** Nach einem Durchlauf ruft synk höchstens einmal pro `synk.lfsPruneInterval` `git lfs prune` auf. Ältere Fassungen werden bei Bedarf wieder vom Server geladen. Ein frischer Klon gilt als aufgeräumt.
+- **Vergleiche mit gespeicherten Fassungen** (Speichern auf altem Stand, zurückgestellte Änderungen) nutzen `git hash-object` mit Filtern. Damit wird eine LFS-Datei als Zeiger verglichen, wie sie im Commit steht.
+- **Konflikte an LFS-Dateien:** Git sieht zwei verschiedene Zeiger und meldet einen Konflikt. Daraus wird wie bei jeder Binärdatei eine Kopie (6.5). Ihr Zeiger verweist auf das lokale LFS-Objekt, das der Hook mit dem Commit hochlädt.
 
 ### 6.2 Commit-Nachrichten
 
@@ -200,6 +211,7 @@ Geöffnete Dateien werden **zurückgestellt:**
 - **Zurückstellen ohne fremdes Zutun von Git:** Git überschreibt beim Vorspulen auch Dateien mit `skip-worktree`. Deshalb aktualisiert synk den Arbeitsordner auf einen **Zwischenbaum**: den neuen Stand, in dem die zurückgestellten Dateien ihren bisherigen Eintrag behalten (`read-tree -m -u HEAD <zwischenbaum>`). Git hat für sie nichts zu tun und fasst sie nicht an. Danach setzt synk Index und `HEAD` auf den echten neuen Stand. Die zurückgestellten Dateien bekommen im Index die neue Fassung mit `skip-worktree`, damit sie nicht als lokale Änderung zählen. Ist eine Datei auf dem Server gelöscht, verschwindet sie aus dem Index. Bis zum Abschluss überspringt synk sie beim Committen.
 - **Zurückgestellt wird** außer bei geöffneten Dateien auch, wenn die Datei lokal geändert, aber noch nicht committet ist (Ruhezeit läuft) oder als neue, noch nicht committete Datei einer eingehenden gleichnamigen Datei im Weg steht. Bisher hätte das die ganze Aktualisierung blockiert.
 - **Abschluss** zu Beginn jedes Durchlaufs, sobald die Datei geschlossen ist und die Ruhezeit abgelaufen ist. Unverändert (gleicher Inhalt wie vorher): neue Fassung schreiben. Lokal gelöscht: neue Fassung schreiben (Ändern gewinnt). Lokal geändert: die lokale Datei wird zur Konfliktkopie umbenannt (Zeit = ihre `mtime`, Benutzer = `user.name`), dann wird die neue Fassung geschrieben. Die Kopie wird nach der Ruhezeit wie jede neue Datei committet.
+- **Nur lesende Systemdienste zählen nicht:** Finder-Vorschau (QuickLook), Miniaturbilder und Spotlight öffnen Dateien, um sie anzuzeigen oder zu indizieren, und speichern nie. Hält nur einer von ihnen eine Datei offen, darf synk sie ersetzen oder löschen (`plan.HeldOpen`, Liste der Prozessnamen in `internal/plan/quiet.go`, `lsof +c 0` liefert die vollen Namen). Unbekannte Prozesse zählen weiter als „geöffnet“. Unter Windows (Explorer-Vorschau) folgt das in Schritt 11.
 - **`lsof`** läuft nur für die Dateien, die eine eingehende Änderung betrifft, mit einer Zeitgrenze von 5 Sekunden (Netzlaufwerke können `lsof` blockieren). Ohne `lsof`, bei Zeitüberschreitung oder Fehler bleibt nur die Erkennung über Sperrdateien. Dann meldet synk `open_file_check_unavailable` mit dem Grund. Die Aktualisierung läuft trotzdem, der Status ändert sich nicht, aber die GUI kann darauf hinweisen.
 - Meldungscodes: `update_deferred` (Pfad), `waiting_for_quiet_time` (Anzahl), `open_file_check_unavailable` (Grund), `stale_save_merged` (Pfad). Status `pending`, solange etwas wartet und sonst nichts zu tun ist.
 
@@ -215,6 +227,7 @@ Geöffnete Dateien werden **zurückgestellt:**
 |---|---|---|---|---|
 | Excel | macOS | ja (`~$…`) | nicht geprüft | erkannt: Update zurückgestellt; nach Schließen ohne Speichern kommt die neue Fassung; gespeichert → Konfliktkopie |
 | GridCraft | macOS | nein | nein | nicht erkennbar; Speichern überschrieb die neuere Fassung (vor 6c). `lastuseddate` wird gesetzt. Mit 6c erkannt: gespeichert → Konfliktkopie, neuere Fassung behält den Namen (Handtest bestanden) |
+| Finder-Vorschau (QuickLook), Miniaturbilder, Spotlight | macOS | nein | ja (`QuickLookUIService`, `…ThumbnailExtension`, `mdworker`) | eine im Finder ausgewählte Datei verzögerte das Umbenennen bei Bernd. Diese Dienste lesen nur, sie zählen seither nicht als „geöffnet“ (`plan.HeldOpen`) |
 
 Offen: Word, PowerPoint, LibreOffice, Acrobat, Vorschau, TextEdit, Pages, Bildbearbeitung; Windows insgesamt. Hinweis für Tests: Excel kann zwei gleichnamige Dateien nicht gleichzeitig öffnen, deshalb auf der anderen Seite ein anderes Programm verwenden.
 

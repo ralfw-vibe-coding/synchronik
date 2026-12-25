@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -46,11 +47,11 @@ func TestOpenFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got[closedP] {
+	if len(got[closedP]) > 0 {
 		t.Error("closed file reported as open")
 	}
-	if runtime.GOOS == "darwin" && !got[openP] {
-		t.Error("open file not detected")
+	if runtime.GOOS == "darwin" && (len(got[openP]) == 0 || !strings.HasPrefix(got[openP][0], "fsx.test")) {
+		t.Errorf("open file not detected with its process: %q", got[openP])
 	}
 }
 

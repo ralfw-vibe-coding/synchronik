@@ -47,3 +47,35 @@ func OpenByLockFile(p string, siblings []string) bool {
 	}
 	return false
 }
+
+// Read-only system services that open files only to show or index them (architecture 6.3).
+// A file held open only by them may still be replaced or deleted: they never save.
+var readOnlyServices = []string{
+	"QuickLook", "QuickLookUIService", "QuickLookSatellite", "quicklookd", // Finder preview
+	"QLPreviewGenerationExtension",
+	"com.apple.quicklook.ThumbnailsAgent", "com.apple.quicklook.thumbnail", // thumbnails
+	"ImageThumbnailExtension", "TextThumbnailExtension", "OfficeThumbnailExtension",
+	"AudiovisualThumbnailExtension", "WebThumbnailExtension", "FontThumbnailExtension",
+	"PackageThumbnailExtension", "ContactThumbnailExtension", "BooksThumbnail",
+	"mds", "mds_stores", "mdworker", "mdworker_shared", "mdbulkimport", "corespotlightd", // Spotlight
+}
+
+// HeldOpen reports whether a file open in these processes (command names) must not be
+// touched. Unknown processes ("") count as holding the file.
+func HeldOpen(processes []string) bool {
+	for _, p := range processes {
+		if !isReadOnlyService(p) {
+			return true
+		}
+	}
+	return false
+}
+
+func isReadOnlyService(name string) bool {
+	for _, s := range readOnlyServices {
+		if name == s || strings.HasPrefix(name, s+".") { // e.g. "com.apple.quicklook.thumbnail.xpc"
+			return true
+		}
+	}
+	return false
+}

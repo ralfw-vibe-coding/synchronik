@@ -34,9 +34,10 @@ var (
 )
 
 // OpenFiles reports which of the given files are in use by some process. It asks the
-// Restart Manager, which only reports and never disturbs the programs.
-func OpenFiles(ctx context.Context, paths []string) (map[string]bool, error) {
-	open := map[string]bool{}
+// Restart Manager, which only reports and never disturbs the programs. The process names
+// are not read yet (step 11); "" stands for an unknown process.
+func OpenFiles(ctx context.Context, paths []string) (map[string][]string, error) {
+	open := map[string][]string{}
 	if len(paths) == 0 {
 		return open, nil
 	}
@@ -48,7 +49,7 @@ func OpenFiles(ctx context.Context, paths []string) (map[string]bool, error) {
 			return open, ctx.Err()
 		}
 		if inUse(p) {
-			open[p] = true
+			open[p] = []string{""}
 		}
 	}
 	return open, nil

@@ -36,3 +36,24 @@ func TestOpenByLockFile(t *testing.T) {
 		}
 	}
 }
+
+func TestHeldOpen(t *testing.T) {
+	cases := []struct {
+		procs []string
+		want  bool
+	}{
+		{nil, false},
+		{[]string{"QuickLookUIService"}, false},
+		{[]string{"ImageThumbnailExtension"}, false},
+		{[]string{"mdworker_shared", "com.apple.quicklook.ThumbnailsAgent"}, false},
+		{[]string{"QuickLook", "Microsoft Excel"}, true},
+		{[]string{"Preview"}, true},
+		{[]string{""}, true}, // unknown process (Windows)
+		{[]string{"mdsync"}, true},
+	}
+	for _, c := range cases {
+		if got := HeldOpen(c.procs); got != c.want {
+			t.Errorf("HeldOpen(%q) = %v, want %v", c.procs, got, c.want)
+		}
+	}
+}

@@ -29,12 +29,12 @@ func TestA8_QuietTimeHoldsBackHalfWrittenFiles(t *testing.T) {
 	setQuiet(a, "1h")
 	a.Write("bericht.txt", "halb geschrieben")
 	r := w.sync(a, state.Pending)
-	if !hasMessage(r, MsgWaitingForQuiet, "") || a.Git("ls-files") != "" {
-		t.Fatalf("messages %+v, files %q", r.Messages, a.Git("ls-files"))
+	if !hasMessage(r, MsgWaitingForQuiet, "") || tracked(a) != "" {
+		t.Fatalf("messages %+v, files %q", r.Messages, tracked(a))
 	}
 	setQuiet(a, "0")
 	w.sync(a, state.Synced)
-	if !strings.Contains(a.Git("ls-files"), "bericht.txt") {
+	if !strings.Contains(tracked(a), "bericht.txt") {
 		t.Error("not committed after the quiet time")
 	}
 }
@@ -59,7 +59,7 @@ func TestA8_FreshDeletionWaits(t *testing.T) {
 	setQuiet(a, "1h")
 	a.Remove("d/x.txt")
 	w.sync(a, state.Pending)
-	if !strings.Contains(a.Git("ls-files"), "d/x.txt") {
+	if !strings.Contains(tracked(a), "d/x.txt") {
 		t.Error("deletion committed during quiet time")
 	}
 }

@@ -55,7 +55,7 @@ func (e Engine) openSet(ctx context.Context, dir string, paths []string) (map[st
 	}
 	handles, err := fsx.OpenFiles(ctx, existing)
 	for _, p := range paths {
-		if handles[abs(dir, p)] {
+		if plan.HeldOpen(handles[abs(dir, p)]) {
 			open[p] = true
 		}
 	}

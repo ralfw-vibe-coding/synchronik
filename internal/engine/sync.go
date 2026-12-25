@@ -95,12 +95,16 @@ func (e Engine) syncLocked(ctx context.Context, dir, gitDir string, r state.Resu
 		r.Messages = append(r.Messages, state.Message{Code: MsgForeignOperation, Detail: op})
 		return r
 	}
-	if e.configGet(ctx, dir, "synk.paused") == "true" {
+	cfg, err := e.localConfig(ctx, dir)
+	if err != nil {
+		return fail(r, state.Error, MsgGitError, "", err)
+	}
+	if cfg["synk.paused"] == "true" {
 		r.Status = state.Paused
 		r.Messages = append(r.Messages, state.Message{Code: MsgPausedByUser})
 		return r
 	}
-	branch := e.configGet(ctx, dir, "synk.branch")
+	branch := cfg["synk.branch"]
 	current, _ := e.run(ctx, dir, "symbolic-ref", "--short", "-q", "HEAD")
 	current = strings.TrimSpace(current)
 	if branch == "" || current != branch {
@@ -108,12 +112,17 @@ func (e Engine) syncLocked(ctx context.Context, dir, gitDir string, r state.Resu
 		r.Messages = append(r.Messages, state.Message{Code: MsgNotOnSyncBranch, Detail: current})
 		return r
 	}
-	for _, kv := range repoSettings() {
-		if e.configGet(ctx, dir, kv[0]) != kv[1] {
+	for _, kv := range append(repoSettings(), lfsSettings()...) {
+		if cfg[kv[0]] != kv[1] {
 			if _, err := e.run(ctx, dir, "config", kv[0], kv[1]); err != nil {
 				return fail(r, state.Error, MsgGitError, "", err)
 			}
 		}
+	}
+	// Without LFS filters, binary files would be checked out as pointer files and
+	// committed back without LFS; stop instead (I7).
+	if err := e.ensureLFS(ctx, dir, cfg); err != nil {
+		return fail(r, state.Error, MsgGitLFSMissing, "", err)
 	}
 
 	synkDir := filepath.Join(gitDir, "synk")
@@ -179,6 +188,8 @@ func (e Engine) syncLocked(ctx context.Context, dir, gitDir string, r state.Resu
 	if head, err := e.revParse(ctx, dir, "HEAD"); err == nil {
 		r.Messages = append(r.Messages, e.settingsChangeMessages(ctx, dir, startHead, head)...)
 	}
+
+	e.pruneLFS(ctx, dir, synkDir)
 
 	switch {
 	case len(created) > 0 || len(open) > 0:

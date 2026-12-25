@@ -17,6 +17,9 @@ type AddOptions struct {
 	Profile   string // profile that owns the folder
 	UserName  string // commit author name (later: from the GitLab account)
 	UserEmail string // commit author email
+	// FullHistory clones all versions of the non-LFS files (F31). Default is a partial
+	// clone that loads old versions only when needed (N2).
+	FullHistory bool
 }
 
 // Add clones a repository into a folder and prepares it for synchronization.
@@ -36,12 +39,18 @@ func (e Engine) Add(ctx context.Context, o AddOptions) (string, error) {
 	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
 		return "", err
 	}
-	// Clone from the current directory, so relative remote paths work.
-	if _, err := e.run(ctx, "", "clone", "-q", "--", o.Remote, dir); err != nil {
+	// Clone from the current directory, so relative remote paths work. No checkout yet:
+	// settings and LFS filters must be in place before files are written.
+	// --no-local makes local paths (tests) behave like servers, including partial clone.
+	args := []string{"clone", "-q", "--no-local", "--no-checkout"}
+	if !o.FullHistory {
+		args = append(args, "--filter=blob:none")
+	}
+	if _, err := e.run(ctx, "", append(args, "--", o.Remote, dir)...); err != nil {
 		return "", err
 	}
 
-	settings := repoSettings()
+	settings := append(repoSettings(), lfsSettings()...)
 	settings = append(settings, [2]string{"synk.profile", o.Profile})
 	if o.UserName != "" {
 		settings = append(settings, [2]string{"user.name", o.UserName})
@@ -54,6 +63,13 @@ func (e Engine) Add(ctx context.Context, o AddOptions) (string, error) {
 			return "", err
 		}
 	}
+	cfg, err := e.localConfig(ctx, dir)
+	if err != nil {
+		return "", err
+	}
+	if err := e.ensureLFS(ctx, dir, cfg); err != nil {
+		return "", err
+	}
 
 	// The branch to synchronize: the remote's default branch, or the initial branch of an empty clone.
 	branch, err := e.run(ctx, dir, "symbolic-ref", "--short", "HEAD")
@@ -63,6 +79,21 @@ func (e Engine) Add(ctx context.Context, o AddOptions) (string, error) {
 	if _, err := e.run(ctx, dir, "config", "synk.branch", strings.TrimSpace(branch)); err != nil {
 		return "", err
 	}
+
+	// Check out the files (the folder is new, nothing local can be overwritten).
+	head, err := e.revParse(ctx, dir, "HEAD")
+	if err != nil {
+		return "", err
+	}
+	if head != "" {
+		if _, err := e.run(ctx, dir, "read-tree", "-u", "--reset", "HEAD"); err != nil {
+			return "", err
+		}
+	}
+	if err := writeAttributes(dir); err != nil {
+		return "", err
+	}
+	markPruned(filepath.Join(dir, ".git", "synk"))
 
 	if err := e.writeExcludes(ctx, dir); err != nil {
 		return "", err
