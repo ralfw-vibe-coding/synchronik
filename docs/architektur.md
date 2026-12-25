@@ -254,6 +254,21 @@ Grundregel bleibt: Pro Datei behält die Fassung, die zuerst auf dem Server war,
 
 **Überblick:** `synk conflicts` (und später die GUI) listet alle offenen Kopien, gruppiert nach Originaldatei. Erledigt ist ein Konflikt, sobald die Kopie gelöscht oder umbenannt wurde.
 
+### 6.6 Gemeinsame Einstellungen eines Repos
+
+Einstellungen, die für alle Beteiligten gleich gelten sollen, stehen in der Datei **`.synchronik.json`** im Wurzelordner des Repos. Sie wird wie jede andere Datei synchronisiert. So kennt jeder Klon dieselben Werte, auch neu hinzukommende, ohne Server-Funktion und ohne Kosten (GitLab CE kann keine Grenzen pro Projekt setzen).
+
+```json
+{ "maxFileSize": "25MB" }
+```
+
+- **`maxFileSize`** (F10): Größere Dateien werden nicht committet. Sie bleiben lokal liegen, Meldung `file_too_large` (Pfad, Detail z. B. `130 MB > 25 MB`), Status `problem`. Alle anderen Dateien werden normal synchronisiert. Standard 100 MB. Größenangaben: `KB`/`MB`/`GB` dezimal (wie macOS anzeigt), `KiB`/`MiB`/`GiB` binär, oder eine Zahl in Bytes. Die Grenze gilt beim Sichern. Was schon im Repo ist oder von anderen kommt, ist nicht betroffen.
+- **Maßgeblich ist der committete Stand** (`HEAD:.synchronik.json`), nicht die Datei im Ordner. Alle wenden damit dieselben Werte an. Eine lokale Änderung wirkt ab dem Durchlauf nach ihrem Commit.
+- **Änderungen werden gemeldet:** Ändert ein Durchlauf den Stand der Einstellungen (eigener Commit oder vom Server), meldet synk `repo_settings_changed` mit Inhalt und Autor, z. B. `maxFileSize: 25 MB -> 1 GB (bernd)`. Die Meldung erscheint einmal, in dem Durchlauf, in dem die Änderung ankommt. Die GUI zeigt sie als Benachrichtigung.
+- **Fehlerhafte Datei:** Meldung `repo_settings_invalid`, Status `problem`, es gelten die Standardwerte.
+- **Schutz gegen Irrtum, nicht gegen Absicht:** Wer Git direkt benutzt oder die Datei ändert, kommt vorbei. Durch die Meldung fällt eine Änderung aber auf.
+- Später können hier weitere gemeinsame Werte stehen, etwa die Löschschwelle.
+
 ## 7. Konfiguration, Zugangsdaten, Protokoll
 
 - **Profile:** Alles, was synk speichert, gehört zu einem Profil: Konto, Konfiguration, Protokolle, Einträge im Schlüsselbund. Profile sind vollständig voneinander getrennt.

@@ -125,8 +125,16 @@ func (e Engine) syncLocked(ctx context.Context, dir, gitDir string, r state.Resu
 	}
 	r.Messages = append(r.Messages, deferredMsgs...)
 
+	// Shared settings as committed before this pass (.synchronik.json).
+	startHead, err := e.revParse(ctx, dir, "HEAD")
+	if err != nil {
+		return fail(r, state.Error, MsgGitError, "", err)
+	}
+	settings, settingsMsgs := e.sharedSettings(ctx, dir, startHead)
+	r.Messages = append(r.Messages, settingsMsgs...)
+
 	// 1. Commit local changes that have settled.
-	problems, err := e.commitLocal(ctx, dir, stillDeferred)
+	problems, err := e.commitLocal(ctx, dir, stillDeferred, settings)
 	if err != nil {
 		return fail(r, state.Error, MsgGitError, "", err)
 	}
@@ -168,11 +176,14 @@ func (e Engine) syncLocked(ctx context.Context, dir, gitDir string, r state.Resu
 		return fail(r, state.Error, MsgGitError, "", err)
 	}
 	r.Messages = append(r.Messages, open...)
+	if head, err := e.revParse(ctx, dir, "HEAD"); err == nil {
+		r.Messages = append(r.Messages, e.settingsChangeMessages(ctx, dir, startHead, head)...)
+	}
 
 	switch {
 	case len(created) > 0 || len(open) > 0:
 		r.Status = state.Conflict
-	case hasCode(r.Messages, MsgCaseCollision, MsgDeletionsHeld, MsgUpdateBlocked) || hasProblemCode(problems):
+	case hasCode(r.Messages, MsgCaseCollision, MsgDeletionsHeld, MsgUpdateBlocked, MsgRepoSettingsInvalid) || hasProblemCode(problems):
 		r.Status = state.Problem
 	case hasCode(r.Messages, MsgUpdateDeferred, MsgWaitingForQuiet):
 		r.Status = state.Pending
@@ -226,7 +237,7 @@ func foreignOperation(gitDir string) string {
 
 // commitLocal stages all acceptable local changes and commits them.
 // It returns messages for changes that were held back.
-func (e Engine) commitLocal(ctx context.Context, dir string, deferred map[string]bool) ([]state.Message, error) {
+func (e Engine) commitLocal(ctx context.Context, dir string, deferred map[string]bool, settings plan.RepoSettings) ([]state.Message, error) {
 	out, err := e.run(ctx, dir, "status", "--porcelain=v1", "-z", "--untracked-files=all")
 	if err != nil {
 		return nil, err
@@ -253,6 +264,19 @@ func (e Engine) commitLocal(ctx context.Context, dir string, deferred map[string
 
 	// Only files that have been left alone for the quiet time (A8).
 	ready, stamps, waiting := e.settledPaths(dir, sel.Stage, e.quietTime(ctx, dir))
+
+	// Files above the size limit of the repository stay local (F10).
+	kept := ready[:0]
+	for _, p := range ready {
+		if st, ok := stamps[p]; ok && st.size > settings.MaxFileSize {
+			msgs = append(msgs, state.Message{Code: MsgFileTooLarge, Path: p,
+				Detail: plan.FormatSize(st.size) + " > " + plan.FormatSize(settings.MaxFileSize)})
+			delete(stamps, p)
+			continue
+		}
+		kept = append(kept, p)
+	}
+	ready = kept
 	if err := e.stage(ctx, dir, ready); err != nil {
 		return msgs, err
 	}
