@@ -18,6 +18,8 @@ type Engine struct {
 	Git     git.Git
 	Version string // synk version, written into commit trailers
 	Host    string // short host name, written into commit trailers
+
+	sendNow *pathSet // paths that skip the quiet time in this pass (synk push)
 }
 
 // New creates an engine with sensible defaults.

@@ -62,7 +62,7 @@ Die Spalte **MVP** zeigt, was in die erste Version gehört (siehe Abschnitt 6).
 | F4 | **Repos auswählen** aus der Gruppenstruktur des Kontos (Gruppenbaum) | später (GUI) |
 | F5 | **Ablageort:** pro Repo frei wählbarer lokaler Ordner | ja |
 | F6 | **Teilmengen:** nur ausgewählte Unterordner synchronisieren (Sparse Checkout) | später |
-| F7 | **Automatik pro Repo:** Commit nach einer Ruhezeit (Standard 2 Min. nach der letzten Änderung), Takt für Abgleich mit dem Server (Standard 1 Min.), Pause-Schalter | ja |
+| F7 | **Automatik pro Repo:** Commit nach einer Karenzzeit (Standard 2 Min. nach der letzten Änderung), Abrufintervall für den Abgleich mit dem Server (Standard 1 Min.), Pause-Schalter | ja |
 | F8 | **Konflikte:** Der Client überschreibt nie und schiebt nie per Force. Ein Merge wird nur übernommen, wenn er glatt läuft. Sonst entsteht eine **Konfliktkopie** (für Text- und Binärdateien gleich), und der Nutzer bekommt einen Hinweis. Die Fassung, die zuerst auf dem Server war, behält den Namen. Namensschema der Kopie: `abc (conflict 2026-12-24 21-20-32 bernd).docx`, siehe architektur.md 6.4. | ja |
 | F9 | **Ausschlüsse:** Systemdateien (`.DS_Store`, `Thumbs.db`, `desktop.ini`), temporäre und Sperrdateien (`~$*`, `~WRL*.tmp`, `.~lock.*#`, `*.tmp`) werden automatisch ignoriert. | ja |
 | F10 | **Binärdateien und große Dateien:** Alles, was keine Textdatei ist, läuft über Git LFS. Textdateien bleiben normal in Git, damit sie zusammengeführt werden können. Regeln siehe architektur.md, Abschnitt 6.1. **Höchstgröße pro Repo** (Standard 100 MB, einstellbar in `.synchronik.json`, z. B. 25 MB gegen versehentlich abgelegte Videos): Größere Dateien werden nicht committet, bleiben lokal liegen und werden gemeldet. Ändert jemand die Grenze, erfahren es alle. Schutz gegen Irrtum, nicht gegen Absicht: Wer Git direkt benutzt, kommt vorbei. | ja |
@@ -71,10 +71,10 @@ Die Spalte **MVP** zeigt, was in die erste Version gehört (siehe Abschnitt 6).
 | F13 | **Massenlöschung:** Ab einer Schwelle (Standard 50 Dateien, pro Ordner einstellbar) werden Löschungen zurückgehalten, Änderungen und neue Dateien gehen trotzdem durch. Der Nutzer bestätigt die Löschungen oder nimmt sie zurück. Verschiebungen zählen nicht als Löschung. Ist der ganze Repo-Ordner verschwunden, pausiert der Sync. | ja |
 | F14 | **Nur-Lese-Repos:** Es werden nur Änderungen vom Server geholt. Lokale Änderungen werden nicht committet, sondern gemeldet. | ja |
 | F15 | **Lokaler Schreibschutz** für Nur-Lese-Repos (Dateien schreibgeschützt setzen) | später |
-| F16 | **Status:** synchron, läuft, wartet (Ruhezeit, geöffnete Datei), Konflikt, Problem, offline, pausiert. Abfragbar als Text und JSON. | ja |
+| F16 | **Status:** synchron, läuft, wartet (Karenzzeit, geöffnete Datei), Konflikt, Problem, offline, pausiert. Abfragbar als Text und JSON. | ja |
 | F17 | **Symbol** in Menüleiste/Taskleiste, Benachrichtigungen bei Problemen und bei jeder neuen Konfliktkopie, mit Erklärung (F34). Wer auf altem Stand gespeichert hat, muss sofort erfahren, dass seine Änderungen jetzt in einer Kopie stehen, und warum | später (GUI) |
-| F18 | **Markierungen:** benannte Git-Tags („Angebot verschickt“) | später |
-| F19 | **Zeitleiste** mit Markierungen und automatischen Sicherungspunkten, einzelne Dateien auf früheren Stand zurückholen | später |
+| F18 | **Tags:** Ein Stand bekommt einen Namen, wenn etwas abgeschlossen ist („Angebot verschickt“). Bewusst kein „Meilenstein“: Es gibt keinen Plan, auf den man zuläuft, nur eine Erinnerung im Nachhinein. Technisch ein Git-Tag. In der deutschen GUI ggf. „Markierung“ oder „Lesezeichen“ | später |
+| F19 | **Zeitleiste** mit Tags, Kapiteln und automatischen Sicherungspunkten, einzelne Dateien auf früheren Stand zurückholen | später |
 | F20 | **Umgeschriebene Historie erkennen** (z. B. nach DSGVO-Löschung): Der Client erkennt das, sichert lokale Änderungen, übernimmt den neuen Stand und spielt die Änderungen wieder ein. | MVP: erkennen und anhalten, mit Hinweis. Automatisch übernehmen: später |
 | F21 | **DSGVO-Löschung** aus der Historie: Sonderfall für Maintainer/Owner über die GitLab-Funktionen zur Repository-Bereinigung, nicht über den normalen Client | später |
 | F22 | **Datei-Sperren** über LFS („Ich bearbeite das gerade“) | später, optional |
@@ -82,7 +82,7 @@ Die Spalte **MVP** zeigt, was in die erste Version gehört (siehe Abschnitt 6).
 | F24 | **Profile:** Auf einem Rechner können mehrere voneinander getrennte synk-Profile laufen, jedes mit eigenem Konto, eigener Konfiguration und eigenen Repos. Dasselbe Repo darf mehrfach geklont sein (z. B. `/repos/a-klon1` für Peter, `/repos/a-klon2` für Paul). Zweck: Testen und Vorführen mehrerer Nutzer auf einem Rechner. | ja |
 | F25 | **Zweige:** Ein Nutzer legt einen Zweig an (z. B. „Preise 2027“), arbeitet darin gesichert und synchronisiert, ohne dass andere es sehen. Er kann andere einladen, Änderungen aus dem Hauptstand übernehmen, den Zweig am Ende übernehmen (zusammenführen) oder verwerfen. Synchronisiert wird jeweils der Zweig, der im Ordner gerade aktiv ist. | später. Der Sync-Kern wird aber von Anfang an zweigfähig gebaut (keine fest verdrahtete Annahme „nur Standardzweig“) |
 | F26 | **Freigaben:** Statt einen Zweig direkt zu übernehmen, stellt der Nutzer eine Freigabe-Anfrage (GitLab Merge Request). Andere prüfen, kommentieren und geben frei. | später |
-| F27 | **Notiz zu einem Stand:** Der Nutzer sichert den aktuellen Stand sofort, mit eigener Beschreibung („Kundenwünsche vom Telefonat eingearbeitet“). Liegt zwischen automatischer Sicherung und Meilenstein. | später |
+| F27 | **Notiz zu einem Stand:** Der Nutzer sichert den aktuellen Stand sofort, mit eigener Beschreibung („Kundenwünsche vom Telefonat eingearbeitet“). Liegt zwischen automatischer Sicherung und Tag. | später |
 | F28 | **Andere Git-Werkzeuge im selben Repo:** KI-Agenten (z. B. Claude Code), Obsidian Git oder Entwickler dürfen im selben Ordner mit Git arbeiten, also eigene Commits mit eigenen Nachrichten machen. Synchronik trägt das mit: Fremde Commits werden unverändert synchronisiert, laufende fremde Git-Vorgänge werden abgewartet, fremde Sperren nie entfernt. Regeln siehe architektur.md, L9. Empfohlene Arbeitsweise für KI: [ki-arbeit.md](ki-arbeit.md). | ja (Grundregeln). Steht der Ordner nicht auf dem Standardzweig, pausiert der Sync im MVP mit Hinweis |
 | F29 | **Smartphones** (iOS, Android) | später |
 | F30 | **Änderungen in Office-Dateien sichtbar machen:** Unterschiede zwischen zwei Fassungen von Word- und Excel-Dateien anzeigen (über Umwandlung in Text bzw. Tabellen) | später, optional |
@@ -90,6 +90,8 @@ Die Spalte **MVP** zeigt, was in die erste Version gehört (siehe Abschnitt 6).
 | F32 | **synk für Linux ohne Oberfläche:** für Server und VMs, in denen Agenten dauerhaft arbeiten | später |
 | F33 | **Zweige aus Worktrees automatisch sichern:** synk erkennt Worktrees des Repos und pusht deren Zweige, damit Arbeit von KI-Agenten nicht nur lokal liegt | später, optional |
 | F34 | **Konflikte erklären:** Zu jeder Konfliktkopie hält synk fest, wodurch sie entstanden ist (z. B. „gleichzeitig geändert“, „auf altem Stand gespeichert, die neuere Fassung kam um 10:42 von Anna“, „geändert, während die Datei geöffnet war“) und gibt einen Tipp, wie man das künftig vermeidet. Die Erklärung steht in der Meldung, in `synk conflicts` und in der Historie, damit alle Beteiligten sie sehen. Grundsatz: lieber transparent als still. | ja |
+| F35 | **Kapitel:** Wer weiß, dass er etwas beginnt, aber keinen eigenen Zweig dafür braucht, öffnet ein Kapitel („Preisliste 2027 überarbeiten“) und schließt es, wenn er fertig ist. Alle eigenen Änderungen dazwischen gehören zum Kapitel. Kapitel sind **persönlich**: Anna kann eins offen haben, während Bernd ein anderes oder keins offen hat. Annas Commits gehören zu Annas Kapitel. Pro Person und Zweig ist höchstens ein Kapitel offen. Wer ein zweites öffnen will, wird erinnert, dass noch eins offen ist, und bekommt den Hinweis auf Zweige oder Worktrees. Ein Kapitel gibt es auf dem Hauptstand wie in einem Zweig. Technisch ein Tag-Paar (Beginn, Ende) plus die Autorin der Commits dazwischen. Commits anderer im selben Zeitraum gehören nicht dazu. Die Zeitleiste zeigt Kapitel als Klammer. Begriff bewusst nicht „Issue“, das kollidiert mit Kanban und GitHub/GitLab-Issues. | später |
+| F36 | **Worktrees für alle:** Ein Worktree ist ein Zweig mit eigenem Ordner. Statt im Ordner „Buchhaltung“ auf einen Zweig „Monatsabschluss“ umzuschalten, entsteht daneben ein Ordner „Buchhaltung - Monatsabschluss“, in dem man arbeitet. Der Hauptordner bleibt unverändert und wird weiter synchronisiert. Das ist leicht zu verstehen, wenn man es gut erklärt. synk legt Worktrees mit einem Befehl an, synchronisiert ihren Zweig wie jeden anderen Ordner und hilft beim Übernehmen und Aufräumen (vgl. F25, F26, F33). | später |
 
 ## 5. Nicht-funktionale Anforderungen
 
@@ -111,17 +113,18 @@ Die Spalte **MVP** zeigt, was in die erste Version gehört (siehe Abschnitt 6).
 
 1. **Anmelden:** `synk login <gitlab-url>` per Device-Flow (OAuth-Anwendung auf der Instanz registriert). Funktioniert mit gitlab.com und selbst betriebenen Instanzen. Token im Schlüsselbund des Systems. Git erhält die Zugangsdaten über `synk` als Credential-Helper. Zum Testen gibt es zusätzlich einen persönlichen Access-Token.
 2. **Einrichten:** `synk add <repo-url> <folder> [--full-history]` mit partiellem Clone (bzw. vollständiger Historie, F31), Git-Konfiguration nach architektur.md, LFS-Regeln (`.gitattributes`) anlegen, falls noch nicht vorhanden, Zugriffsrecht (lesen/schreiben) über die API ermitteln.
-3. **Synchronisieren:** `synk sync` führt einen Durchlauf aus, `synk watch` läuft dauerhaft (Dateiüberwachung und Takt). Umfang: F7–F14, F20 (erkennen und anhalten).
+3. **Synchronisieren:** `synk sync` führt einen Durchlauf aus, `synk watch` läuft dauerhaft (Abrufintervall und Ende der Karenzzeit). Umfang: F7–F14, F20 (erkennen und anhalten).
 4. **Steuern:** `synk status [--json]`, `synk pause|resume`, `synk remove <repo>` (nur abmelden, lokale Dateien bleiben).
+   **Jetzt senden:** `synk pending [--json]` zeigt, was noch nicht auf dem Server ist. `synk push [<ordner oder datei>...]` sendet sofort, ohne Karenzzeit. In der GUI: Liste „wartet auf Versand“, „Jetzt senden“ für einzelne Dateien oder alle.
 5. **Löschungen:** `synk deletions [--confirm | --revert]` zum Anzeigen, Bestätigen und Zurücknehmen.
 6. **Konflikte:** `synk conflicts` listet offene Konfliktkopien. Erledigt ist ein Konflikt, sobald der Nutzer die Kopie löscht.
 7. **Nur der Standardzweig** des Repos wird synchronisiert.
-8. **Autostart (einfach):** Anleitung bzw. Befehl, um `synk watch` beim Anmelden am System zu starten (launchd/Aufgabenplanung).
+8. **Autostart:** übernimmt die GUI-App (Anmeldeobjekt unter macOS, Autostart unter Windows). Das CLI ist für Entwicklung und Profis gedacht und bekommt keinen eigenen Autostart. Wer `synk watch` ohne GUI dauerhaft betreiben will, richtet das selbst ein (launchd, Aufgabenplanung, systemd).
 9. **Profile (F24):** `--profile <name>` an jedem Befehl (bzw. Umgebungsvariable `SYNK_PROFILE`). Ohne Angabe gilt das Profil `default`.
 
 ### Nicht im MVP
 
-GUI und Symbol (F4, F17), mehrere Konten (F2), Teilmengen (F6), Schreibschutz (F15), Markierungen und Zeitleiste (F18, F19), automatische Übernahme umgeschriebener Historie (F20), DSGVO-Werkzeug (F21), Datei-Sperren (F22), Webhooks (F23), Zweige (F25), Freigaben (F26), Notizen (F27), Smartphones (F29), Office-Vergleich (F30), Linux (F32), Worktree-Sicherung (F33).
+GUI und Symbol (F4, F17), mehrere Konten (F2), Teilmengen (F6), Schreibschutz (F15), Tags, Kapitel, Worktrees und Zeitleiste (F18, F19, F35, F36), automatische Übernahme umgeschriebener Historie (F20), DSGVO-Werkzeug (F21), Datei-Sperren (F22), Webhooks (F23), Zweige (F25), Freigaben (F26), Notizen (F27), Smartphones (F29), Office-Vergleich (F30), Linux (F32), Worktree-Sicherung (F33).
 
 ### Abnahmeszenarien
 
@@ -129,14 +132,14 @@ Alle Szenarien laufen automatisiert, die meisten gegen lokale Test-Repos, einige
 
 | # | Szenario | Erwartung |
 |---|---|---|
-| A1 | Nutzer A legt eine Datei an | nach Ruhezeit und Takt bei Nutzer B vorhanden |
+| A1 | Nutzer A legt eine Datei an | nach Karenzzeit und Abrufintervall bei Nutzer B vorhanden |
 | A2 | A und B ändern verschiedene Dateien gleichzeitig | beide Änderungen bei beiden, keine Konfliktkopie |
 | A3 | A und B ändern verschiedene Stellen derselben Textdatei | sauber zusammengeführt |
 | A4 | A und B ändern dieselbe Stelle bzw. dieselbe Binärdatei | eine Fassung im Original, die andere als Konfliktkopie, Hinweis im Status |
 | A5 | A löscht 80 Dateien und ändert 2 | die 2 Änderungen kommen bei B an, die Löschungen nicht. Nach Bestätigung auch die Löschungen |
 | A6 | A verschiebt einen Ordner mit 80 Dateien | wird synchronisiert, ohne Rückfrage |
 | A7 | Datei `Angebot: Müller.docx` auf dem Mac | nicht committet, Hinweis im Status |
-| A8 | Ruhezeit läuft, Datei wird noch geschrieben | kein Commit eines halben Stands |
+| A8 | Karenzzeit läuft, Datei wird noch geschrieben | kein Commit eines halben Stands |
 | A9 | Eingehende Änderung an einer Datei, die bei B in Office geöffnet ist | erst nach dem Schließen übernommen. Hat B gespeichert: Konfliktkopie |
 | A10 | Netz weg, A arbeitet weiter, Netz wieder da | alles wird nachgeholt |
 | A11 | Prozess wird mitten im Durchlauf beendet | nächster Durchlauf setzt sauber fort, nichts geht verloren |

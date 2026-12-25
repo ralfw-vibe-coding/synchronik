@@ -36,13 +36,13 @@ func lfsSettings() [][2]string {
 // folder (F28). The other LFS hooks only serve file locks (F22, not used yet) and cost a
 // process start on every commit and checkout; synk removes them.
 // cfg is the repository's configuration (see localConfig).
-func (e Engine) ensureLFS(ctx context.Context, dir string, cfg map[string]string) error {
+func (e Engine) ensureLFS(ctx context.Context, dir string, cfg gitConfig) error {
 	out, err := e.run(ctx, dir, "rev-parse", "--path-format=absolute", "--git-path", "hooks")
 	if err != nil {
 		return err
 	}
 	hooks := strings.TrimSpace(out)
-	if cfg["filter.lfs.process"] == "" || !isLFSHook(hooks, "pre-push") {
+	if cfg.get("filter.lfs.process") == "" || !isLFSHook(hooks, "pre-push") {
 		if _, err := e.run(ctx, dir, "lfs", "install", "--local"); err != nil {
 			return fmt.Errorf("%w: %v", errLFS, err)
 		}
@@ -66,20 +66,27 @@ func isLFSHook(hooks, name string) bool {
 	return err == nil && strings.Contains(string(b), "git lfs "+name)
 }
 
+// gitConfig is the configuration of a repository as read by localConfig.
+type gitConfig map[string]string
+
+// get returns the value of key. Git reports section and variable names in lower case
+// ("synk.quiettime"), so keys are looked up case-insensitively.
+func (c gitConfig) get(key string) string { return c[strings.ToLower(key)] }
+
 // localConfig reads the configuration that applies in the repository in one git call.
 // For keys set more than once, the last value wins, as in git.
-func (e Engine) localConfig(ctx context.Context, dir string) (map[string]string, error) {
+func (e Engine) localConfig(ctx context.Context, dir string) (gitConfig, error) {
 	out, err := e.run(ctx, dir, "config", "--list", "-z")
 	if err != nil {
 		return nil, err
 	}
-	cfg := map[string]string{}
+	cfg := gitConfig{}
 	for _, entry := range strings.Split(out, "\x00") {
 		if entry == "" {
 			continue
 		}
 		k, v, _ := strings.Cut(entry, "\n")
-		cfg[k] = v
+		cfg[strings.ToLower(k)] = v
 	}
 	return cfg, nil
 }

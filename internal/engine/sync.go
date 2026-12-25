@@ -103,12 +103,12 @@ func (e Engine) syncLocked(ctx context.Context, dir, gitDir string, r state.Resu
 	if err != nil {
 		return fail(r, state.Error, MsgGitError, "", err)
 	}
-	if cfg["synk.paused"] == "true" {
+	if cfg.get("synk.paused") == "true" {
 		r.Status = state.Paused
 		r.Messages = append(r.Messages, state.Message{Code: MsgPausedByUser})
 		return r
 	}
-	branch := cfg["synk.branch"]
+	branch := cfg.get("synk.branch")
 	current, _ := e.run(ctx, dir, "symbolic-ref", "--short", "-q", "HEAD")
 	current = strings.TrimSpace(current)
 	if branch == "" || current != branch {
@@ -117,7 +117,7 @@ func (e Engine) syncLocked(ctx context.Context, dir, gitDir string, r state.Resu
 		return r
 	}
 	for _, kv := range append(repoSettings(), lfsSettings()...) {
-		if cfg[kv[0]] != kv[1] {
+		if cfg.get(kv[0]) != kv[1] {
 			if _, err := e.run(ctx, dir, "config", kv[0], kv[1]); err != nil {
 				return fail(r, state.Error, MsgGitError, "", err)
 			}
@@ -448,14 +448,18 @@ func (e Engine) settledPaths(dir string, paths []string, quiet time.Duration) (r
 		}
 	}
 	for _, p := range paths {
+		q := quiet
+		if e.sendNow.has(p) { // "synk push": the user says the file is done (8b)
+			q = 0
+		}
 		fi, err := os.Lstat(abs(dir, p))
 		if err == nil {
-			if !settled(fi, abs(dir, p), now, quiet) {
-				wait(fsx.ChangeTime(fi).Add(quiet))
+			if !settled(fi, abs(dir, p), now, q) {
+				wait(fsx.ChangeTime(fi).Add(q))
 				continue
 			}
 			stamps[p] = stamp{fi.Size(), fi.ModTime()}
-		} else if !deletionSettled(dir, p, now, quiet) {
+		} else if !deletionSettled(dir, p, now, q) {
 			wait(time.Time{})
 			continue
 		}

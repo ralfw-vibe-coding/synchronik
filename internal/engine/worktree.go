@@ -78,12 +78,17 @@ func settled(fi os.FileInfo, absPath string, now time.Time, quiet time.Duration)
 // renaming a file changes its folder. This keeps the temporary disappearance of a file
 // during "safe save" (write new, delete old, rename) from being committed.
 func deletionSettled(dir, rel string, now time.Time, quiet time.Duration) bool {
+	return !now.Before(deletionReadyAt(dir, rel, quiet))
+}
+
+// deletionReadyAt is when a deletion may be committed (see deletionSettled).
+func deletionReadyAt(dir, rel string, quiet time.Duration) time.Time {
 	for d := path.Dir(rel); ; d = path.Dir(d) {
 		if fi, err := os.Stat(abs(dir, d)); err == nil {
-			return plan.IsQuiet(fsx.ChangeTime(fi), now, quiet)
+			return fsx.ChangeTime(fi).Add(quiet)
 		}
 		if d == "." || d == "/" {
-			return true
+			return time.Time{}
 		}
 	}
 }

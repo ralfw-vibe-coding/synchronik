@@ -35,6 +35,14 @@ Commands:
   watch [<folder>...]
               Keep synchronizing until stopped (Ctrl-C): a pass per folder every
               synk.interval (default 1m), and as soon as changes have settled.
+  pending [--json] [<folder>...]
+              List local changes that have not reached the server yet: waiting
+              for the quiet time, ready, committed but not pushed, held back
+              deletions, or blocked (invalid name, too large).
+  push [<folder or file>...]
+              Send local changes now, without waiting for the quiet time. Without
+              arguments: everything in all folders. Files still being written and
+              held-back deletions stay protected.
   status [--json] [<folder>...]
               Show the result of the last pass, without running one.
   pause [<folder>...]
@@ -84,6 +92,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return cmdSync(ctx, *profile, fs.Args()[1:], stdout, stderr)
 	case "watch":
 		return cmdWatch(ctx, *profile, fs.Args()[1:], stdout, stderr)
+	case "pending":
+		return cmdPending(ctx, *profile, fs.Args()[1:], stdout, stderr)
+	case "push":
+		return cmdPush(ctx, *profile, fs.Args()[1:], stdout, stderr)
 	case "status":
 		return cmdStatus(ctx, *profile, fs.Args()[1:], stdout, stderr)
 	case "pause", "resume":

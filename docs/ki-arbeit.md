@@ -15,7 +15,7 @@ Dieses Kapitel beschreibt, wie KI-Agenten (z. B. Claude Code) mit Synchronik-Abl
 | Wer hat diesen Absatz wann geschrieben? | `git blame <datei>` |
 | Wann ist ein bestimmter Text hinzugekommen oder verschwunden? | `git log -S "<text>"` |
 | Wie hieß die Datei früher? | `git log --follow <datei>` |
-| Wie sah alles beim Meilenstein X aus? | `git show <tag>:<datei>`, `git diff <tag>` |
+| Wie sah alles beim Tag X aus? | `git show <tag>:<datei>`, `git diff <tag>` |
 
 - **Jede Änderung ist zuordenbar und einzeln zurücknehmbar.**
 - **Getrennte Arbeitsbereiche** (Zweige, Worktrees) verhindern, dass sich Mensch und KI gegenseitig Dateien unter den Händen verändern.
@@ -60,7 +60,7 @@ git worktree remove ../Vault-ki                   # aufräumen
 - Fehlende Inhalte (partieller Clone, LFS) lädt der Worktree bei Bedarf nach, über den Credential-Helper von synk.
 - Konflikte beim Zusammenführen löst die KI selbst. Bei Textdateien kann sie das gut.
 
-**Kleine Änderungen ohne Worktree:** Für kurze Aufgaben darf die KI auch direkt im synchronisierten Ordner arbeiten. synk sichert ihre Änderungen nach der Ruhezeit oder übernimmt ihre eigenen Commits unverändert (F28). Gleichzeitige Änderungen an verschiedenen Stellen derselben Textdatei werden zusammengeführt. Für größere Umbauten ist der Worktree der bessere Weg.
+**Kleine Änderungen ohne Worktree:** Für kurze Aufgaben darf die KI auch direkt im synchronisierten Ordner arbeiten. synk sichert ihre Änderungen nach der Karenzzeit oder übernimmt ihre eigenen Commits unverändert (F28). Gleichzeitige Änderungen an verschiedenen Stellen derselben Textdatei werden zusammengeführt. Für größere Umbauten ist der Worktree der bessere Weg.
 
 ## 4. In der Cloud: KI in einer VM
 

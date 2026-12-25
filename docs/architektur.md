@@ -24,19 +24,23 @@ Stand: 2026-12-24. Anforderungen: [spezifikation.md](spezifikation.md).
 
 ## 2. Der Sync-Durchlauf
 
-**L3 – Ein Durchlauf ist die Einheit.** `synk sync` führt pro Repo genau einen Durchlauf aus und beendet sich. `synk watch` ist nur eine Schleife, die denselben Durchlauf auslöst, durch Dateiereignisse und einen Taktgeber.
+**L3 – Ein Durchlauf ist die Einheit.** `synk sync` führt pro Repo genau einen Durchlauf aus und beendet sich. `synk watch` ist nur eine Schleife, die denselben Durchlauf auslöst, durch Dateiereignisse und das Abrufintervall.
 
 **Umsetzung von `watch`** (MVP-Schritt 8):
-- **Takt pro Repo:** alle `synk.interval` (Standard 1 Minute, mindestens 5 Sekunden). Eine Abfrage beim Server kostet nur ein `ls-remote` (N5).
+- **Abrufintervall pro Repo:** alle `synk.interval` (Standard 1 Minute, mindestens 5 Sekunden). Eine Abfrage beim Server kostet nur ein `ls-remote` (N5).
 - **Früher, wenn lokale Änderungen ruhig geworden sind:** Die Meldung `waiting_for_quiet_time` trägt den Zeitpunkt (`until`), ab dem die wartenden Änderungen committet werden dürfen. `watch` kommt genau dann wieder (`plan.NextPass`). Läuft gerade ein fremder Git-Vorgang (`busy`), versucht es `watch` nach 10 Sekunden erneut.
-- **Noch keine Dateiüberwachung (Entscheidung):** Wegen der Ruhezeit muss eine lokale Änderung ohnehin mindestens 2 Minuten warten. Ein Durchlauf pro Minute reicht also: Eine Änderung geht 2 bis 3 Minuten nach dem letzten Speichern hinaus. `fsnotify` nutzt unter macOS kqueue und braucht einen offenen Dateihandle pro Datei, das passt nicht zu großen Ablagen. FSEvents bräuchte cgo. Später denkbar: Gits eingebauter Dateimonitor (`core.fsmonitor`, nutzt FSEvents bzw. ReadDirectoryChangesW) oder die Dateiüberwachung der GUI. Damit entfällt die Abhängigkeit `fsnotify` vorerst.
+- **Noch keine Dateiüberwachung (Entscheidung):** Wegen der Karenzzeit muss eine lokale Änderung ohnehin mindestens 2 Minuten warten. Ein Durchlauf pro Minute reicht also: Eine Änderung geht 2 bis 3 Minuten nach dem letzten Speichern hinaus. `fsnotify` nutzt unter macOS kqueue und braucht einen offenen Dateihandle pro Datei, das passt nicht zu großen Ablagen. FSEvents bräuchte cgo. Später denkbar: Gits eingebauter Dateimonitor (`core.fsmonitor`, nutzt FSEvents bzw. ReadDirectoryChangesW) oder die Dateiüberwachung der GUI. Damit entfällt die Abhängigkeit `fsnotify` vorerst.
 - **Ein `watch` pro Profil:** Sperre `watch/lock` im Profilordner. `synk status` zeigt daran, ob `watch` läuft. `watch` liest die Liste der Ordner höchstens alle 15 Sekunden neu, so wirken `add`, `remove` und `resume` ohne Neustart.
 - **Beenden:** Strg-C oder SIGTERM. Ein laufender Durchlauf wird noch zu Ende geführt (N4).
 - **Ausgabe:** eine Zeile pro Ordner, wenn sich dessen Ergebnis ändert (Status, Stand, Meldungen).
 
+**Begriffe:** **Karenzzeit** (`synk.quietTime`, Standard 2 Minuten) ist die Wartezeit pro Datei ab ihrer letzten Änderung, bevor sie hinausgeht. Jede neue Änderung startet sie neu. Sie schützt vor halb geschriebenen Dateien und vor sehr vielen kleinen Commits. **Abrufintervall** (`synk.interval`, Standard 1 Minute) ist der Abstand, in dem synk beim Server nach Neuem fragt. So kommen Änderungen anderer an. Hinaus geht eine Änderung nach ihrer Karenzzeit, beim Empfänger kommt sie spätestens ein Abrufintervall später an. Das Abrufintervall wird erst mit Echtzeit-Benachrichtigung (F23) überflüssig.
+
+**Jetzt senden** (MVP-Schritt 8b): `synk pending [--json]` zeigt, was noch nicht auf dem Server ist. `waiting` heißt „wartet auf die Karenzzeit“, mit Zeitpunkt. `ready` geht mit dem nächsten Durchlauf hinaus. `unpushed` ist committet, aber nicht gepusht, z. B. offline. `held` ist eine zurückgehaltene Löschung. `blocked` ist ein ungültiger Name oder eine zu große Datei. `synk push [<ordner oder datei>...]` führt einen Durchlauf aus, in dem die genannten Dateien und Ordner (ohne Angabe: alle) die Karenzzeit überspringen (`Engine.Push`). Geschützt bleibt, was gerade noch geschrieben wird, und zurückgehaltene Massenlöschungen brauchen weiter `synk deletions --confirm`. Die GUI zeigt daraus eine Liste „wartet auf Versand“ mit „Jetzt senden“ für einzelne Dateien oder alle.
+
 **L4 – Kein Gedächtnis im Arbeitsspeicher.** Ein Durchlauf leitet alles aus dem Zustand auf der Platte ab: Git-Repo, Arbeitsordner, Änderungszeiten der Dateien und eine kleine Statusdatei (`.git/synk/status.json`). Daraus folgt:
 - Ein Abbruch an jeder Stelle ist harmlos. Der nächste Durchlauf erkennt und setzt fort.
-- Die Ruhezeit braucht keinen Timer: Ein Commit erfolgt erst, wenn die jüngste Änderungszeit der geänderten Dateien älter ist als die Ruhezeit.
+- Die Karenzzeit braucht keinen Timer: Ein Commit erfolgt erst, wenn die jüngste Änderungszeit der geänderten Dateien älter ist als die Karenzzeit.
 
 **L5 – Idempotent.** Zwei Durchläufe hintereinander ohne äußere Änderung bewirken beim zweiten nichts.
 
@@ -48,13 +52,13 @@ Stand: 2026-12-24. Anforderungen: [spezifikation.md](spezifikation.md).
 - **Zweig respektieren.** synk wechselt nie selbst den Zweig. Es synchronisiert den aktiven Zweig. Im MVP heißt das: Ist nicht der Standardzweig aktiv, pausiert der Sync mit Hinweis. Ab F25 wird jeder aktive Zweig synchronisiert, für den es einen Zweig auf dem Server gibt.
 - **Worktrees** (`git worktree`) sind der empfohlene Weg für Agenten, parallel zu arbeiten (siehe [ki-arbeit.md](ki-arbeit.md)). Sie teilen sich das Git-Verzeichnis mit dem Ordner, haben aber eigenen Arbeitsordner, eigenen Index und eigenen Zweig. synk verwaltet sie nicht, ihre Zweige erreichen den Server über den Agenten selbst (später optional über F33). Fehlende Inhalte (partieller Clone, LFS) laden Worktrees bei Bedarf nach, über den Credential-Helper von synk.
 - **Verschachtelte Repos und Worktrees werden nie gesichert.** Jeder Unterordner mit eigenem `.git` (Verzeichnis oder Datei) wird übersprungen und gemeldet. Worktrees gehören außerhalb des synchronisierten Ordners.
-- **Ruhezeit gilt auch für fremde Änderungen:** Was ein Agent schreibt, aber nicht selbst committet, sichert synk nach der Ruhezeit wie Änderungen eines Menschen.
+- **Karenzzeit gilt auch für fremde Änderungen:** Was ein Agent schreibt, aber nicht selbst committet, sichert synk nach der Karenzzeit wie Änderungen eines Menschen.
 - **Erkennbar:** Commits von synk tragen den Trailer `Synk-Kind`. So unterscheiden Zeitleiste und Auswertungen zwischen automatischen Sicherungen und bewussten Commits.
 
 **Ablauf:**
 1. sperren
 2. Vorbedingungen prüfen (Ordner da, nicht pausiert, kein unterbrochener Git-Vorgang)
-3. lokale Änderungen ermitteln und filtern (Ausschlüsse, Ruhezeit, offene Dateien, Namen, Größe, Massenlöschung)
+3. lokale Änderungen ermitteln und filtern (Ausschlüsse, Karenzzeit, offene Dateien, Namen, Größe, Massenlöschung)
 4. Änderungen committen. Löschungen in einem eigenen Commit, damit sie getrennt zurückgehalten werden können
 5. Stand auf dem Server per `ls-remote` prüfen, nur bei Änderung `fetch`
 6. probeweise zusammenführen (`merge-tree --write-tree`). Sauber: übernehmen. Konflikt: Konfliktkopien anlegen, dann übernehmen
@@ -96,7 +100,7 @@ Diese Regeln gelten ausnahmslos. Jede ist durch Tests abgesichert.
 ```
 cmd/synk/          Einstieg, Befehle, Ausgabe (Text/JSON)
 internal/engine/      Durchlauf: verbindet Entscheidung und Operationen
-internal/plan/        reine Entscheidungslogik (Filter, Ruhezeit, Löschschwelle, Konfliktbehandlung)
+internal/plan/        reine Entscheidungslogik (Filter, Karenzzeit, Löschschwelle, Konfliktbehandlung)
 internal/names/       Prüfung der Dateinamen (rein)
 internal/git/         einziger Zugang zu git und git-lfs
 internal/fsx/         Dateisystem, Überwachung, offene Dateien (plattformspezifisch: *_darwin.go, *_windows.go)
@@ -195,7 +199,7 @@ Autor und Committer sind Name und E-Mail aus dem GitLab-Konto. Dateilisten stehe
 Zwei Fälle sind zu unterscheiden:
 
 **Ausgehend (lokale Änderung committen):** Hier zählt nur, ob eine Datei **gerade geschrieben** wird. Ob sie geöffnet ist, ist egal, denn der zuletzt gespeicherte Stand ist gültig und soll ankommen (wie bei Dropbox).
-- **Stabilität:** Größe und Änderungszeit sind über zwei Beobachtungen gleich geblieben, und die Ruhezeit ist abgelaufen.
+- **Stabilität:** Größe und Änderungszeit sind über zwei Beobachtungen gleich geblieben, und die Karenzzeit ist abgelaufen.
 - **Nachprüfung:** Nach `git add` wird geprüft, ob sich die Datei währenddessen geändert hat. Wenn ja, wird sie im nächsten Durchlauf erneut versucht.
 - **Windows zusätzlich:** Lässt sich die Datei nicht zum Lesen öffnen (Freigabeverletzung), wird gerade geschrieben → später versuchen.
 
@@ -214,11 +218,11 @@ Geöffnete Dateien werden **zurückgestellt:**
 **Regel für alle Konflikte:** Die Fassung, die zuerst auf dem Server war, behält den Dateinamen. Die andere wird zur Konfliktkopie.
 
 **Umsetzung** (MVP-Schritt 6):
-- **Ruhezeit:** `synk.quietTime` in der lokalen Git-Konfiguration (Go-Dauer wie `2m`, `30s`; Standard 2 Minuten). Maßgeblich ist die jüngste Änderungszeit einer Datei. Auf macOS und Linux ist das das Maximum aus `mtime` und `ctime`, denn `ctime` lässt sich beim Kopieren nicht zurückdatieren. Windows kennt keine `ctime`, dort zählt `mtime` plus die Prüfung auf Freigabeverletzung. Für gelöschte Dateien gilt die Änderungszeit des nächsten vorhandenen Ordners, denn Löschen und Umbenennen ändern den Ordner. So wird das kurze Verschwinden einer Datei beim „sicheren Speichern“ (neu schreiben, alt löschen, umbenennen) nicht als Löschung committet. Wartende Änderungen: Status `pending`, Meldung `waiting_for_quiet_time` mit Anzahl.
+- **Karenzzeit:** `synk.quietTime` in der lokalen Git-Konfiguration (Go-Dauer wie `2m`, `30s`; Standard 2 Minuten). Maßgeblich ist die jüngste Änderungszeit einer Datei. Auf macOS und Linux ist das das Maximum aus `mtime` und `ctime`, denn `ctime` lässt sich beim Kopieren nicht zurückdatieren. Windows kennt keine `ctime`, dort zählt `mtime` plus die Prüfung auf Freigabeverletzung. Für gelöschte Dateien gilt die Änderungszeit des nächsten vorhandenen Ordners, denn Löschen und Umbenennen ändern den Ordner. So wird das kurze Verschwinden einer Datei beim „sicheren Speichern“ (neu schreiben, alt löschen, umbenennen) nicht als Löschung committet. Wartende Änderungen: Status `pending`, Meldung `waiting_for_quiet_time` mit Anzahl.
 - **Nachprüfung:** Größe und `mtime` jeder Datei werden vor `git add` festgehalten. Hat sich eine Datei danach geändert, wird sie wieder aus dem Index genommen und im nächsten Durchlauf erneut versucht.
 - **Zurückstellen ohne fremdes Zutun von Git:** Git überschreibt beim Vorspulen auch Dateien mit `skip-worktree`. Deshalb aktualisiert synk den Arbeitsordner auf einen **Zwischenbaum**: den neuen Stand, in dem die zurückgestellten Dateien ihren bisherigen Eintrag behalten (`read-tree -m -u HEAD <zwischenbaum>`). Git hat für sie nichts zu tun und fasst sie nicht an. Danach setzt synk Index und `HEAD` auf den echten neuen Stand. Die zurückgestellten Dateien bekommen im Index die neue Fassung mit `skip-worktree`, damit sie nicht als lokale Änderung zählen. Ist eine Datei auf dem Server gelöscht, verschwindet sie aus dem Index. Bis zum Abschluss überspringt synk sie beim Committen.
-- **Zurückgestellt wird** außer bei geöffneten Dateien auch, wenn die Datei lokal geändert, aber noch nicht committet ist (Ruhezeit läuft) oder als neue, noch nicht committete Datei einer eingehenden gleichnamigen Datei im Weg steht. Bisher hätte das die ganze Aktualisierung blockiert.
-- **Abschluss** zu Beginn jedes Durchlaufs, sobald die Datei geschlossen ist und die Ruhezeit abgelaufen ist. Unverändert (gleicher Inhalt wie vorher): neue Fassung schreiben. Lokal gelöscht: neue Fassung schreiben (Ändern gewinnt). Lokal geändert: die lokale Datei wird zur Konfliktkopie umbenannt (Zeit = ihre `mtime`, Benutzer = `user.name`), dann wird die neue Fassung geschrieben. Die Kopie wird nach der Ruhezeit wie jede neue Datei committet.
+- **Zurückgestellt wird** außer bei geöffneten Dateien auch, wenn die Datei lokal geändert, aber noch nicht committet ist (Karenzzeit läuft) oder als neue, noch nicht committete Datei einer eingehenden gleichnamigen Datei im Weg steht. Bisher hätte das die ganze Aktualisierung blockiert.
+- **Abschluss** zu Beginn jedes Durchlaufs, sobald die Datei geschlossen ist und die Karenzzeit abgelaufen ist. Unverändert (gleicher Inhalt wie vorher): neue Fassung schreiben. Lokal gelöscht: neue Fassung schreiben (Ändern gewinnt). Lokal geändert: die lokale Datei wird zur Konfliktkopie umbenannt (Zeit = ihre `mtime`, Benutzer = `user.name`), dann wird die neue Fassung geschrieben. Die Kopie wird nach der Karenzzeit wie jede neue Datei committet.
 - **Nur lesende Systemdienste zählen nicht:** Finder-Vorschau (QuickLook), Miniaturbilder und Spotlight öffnen Dateien, um sie anzuzeigen oder zu indizieren, und speichern nie. Hält nur einer von ihnen eine Datei offen, darf synk sie ersetzen oder löschen (`plan.HeldOpen`, Liste der Prozessnamen in `internal/plan/quiet.go`, `lsof +c 0` liefert die vollen Namen). Unbekannte Prozesse zählen weiter als „geöffnet“. Unter Windows (Explorer-Vorschau) folgt das in Schritt 11.
 - **`lsof`** läuft nur für die Dateien, die eine eingehende Änderung betrifft, mit einer Zeitgrenze von 5 Sekunden (Netzlaufwerke können `lsof` blockieren). Ohne `lsof`, bei Zeitüberschreitung oder Fehler bleibt nur die Erkennung über Sperrdateien. Dann meldet synk `open_file_check_unavailable` mit dem Grund. Die Aktualisierung läuft trotzdem, der Status ändert sich nicht, aber die GUI kann darauf hinweisen.
 - Meldungscodes: `update_deferred` (Pfad), `waiting_for_quiet_time` (Anzahl), `open_file_check_unavailable` (Grund), `stale_save_merged` (Pfad). Status `pending`, solange etwas wartet und sonst nichts zu tun ist.
@@ -297,9 +301,9 @@ Grundregel bleibt: Pro Datei behält die Fassung, die zuerst auf dem Server war,
 
 Die Ursache wird gemeinsam sichtbar, nicht nur lokal: als Trailer im Commit, der die Kopie anlegt (`Synk-Conflict: <kopie> | <ursache> | <neuere Fassung von, Zeit>`), damit auch die andere Seite sie in der Historie und in `synk conflicts` sieht. Lokal zusätzlich im Protokoll und in der Meldung (`conflict_copy_created` mit Detail `cause`).
 
-Umsetzung: Die Meldung `conflict_copy_created` trägt die Parameter `cause`, `by` und `at` (Autor und Zeit der Fassung, die den Namen behalten hat). Der Commit, der die Kopie anlegt, trägt pro Kopie `Synk-Conflict: <kopie> | <ursache> | <von> | <zeit>`. Das ist der Merge-Commit bei gleichzeitigen Änderungen und der normale Änderungs-Commit beim Speichern auf altem Stand und bei zurückgestellten Änderungen. Diese Kopien werden ohne Ruhezeit im selben Durchlauf committet, damit die Erklärung nicht verloren geht. `synk conflicts` sucht für jede offene Kopie den Commit, der sie angelegt hat (`log --diff-merges=first-parent --diff-filter=A`), und zeigt Ursache und Tipp. Kopien älterer synk-Versionen oder von Hand angelegte haben keine Ursache.
+Umsetzung: Die Meldung `conflict_copy_created` trägt die Parameter `cause`, `by` und `at` (Autor und Zeit der Fassung, die den Namen behalten hat). Der Commit, der die Kopie anlegt, trägt pro Kopie `Synk-Conflict: <kopie> | <ursache> | <von> | <zeit>`. Das ist der Merge-Commit bei gleichzeitigen Änderungen und der normale Änderungs-Commit beim Speichern auf altem Stand und bei zurückgestellten Änderungen. Diese Kopien werden ohne Karenzzeit im selben Durchlauf committet, damit die Erklärung nicht verloren geht. `synk conflicts` sucht für jede offene Kopie den Commit, der sie angelegt hat (`log --diff-merges=first-parent --diff-filter=A`), und zeigt Ursache und Tipp. Kopien älterer synk-Versionen oder von Hand angelegte haben keine Ursache.
 
-**Zeitfenster beim Speichern auf altem Stand:** Bis synk umbenennt, zeigt die Datei die lokal gespeicherte Fassung. Das Fenster ist mindestens die Ruhezeit (`synk.quietTime`) lang, im Mittel Ruhezeit plus einen halben Abstand zwischen zwei Durchläufen. Es geht dabei nichts verloren, die neuere Fassung liegt im Commit. Eine kürzere, eigene Ruhezeit nur für diesen Fall (z. B. 10 s) ist denkbar, wird aber erst eingeführt, wenn die Praxis zeigt, dass das Fenster stört.
+**Zeitfenster beim Speichern auf altem Stand:** Bis synk umbenennt, zeigt die Datei die lokal gespeicherte Fassung. Das Fenster ist mindestens die Karenzzeit (`synk.quietTime`) lang, im Mittel Karenzzeit plus einen halben Abstand zwischen zwei Durchläufen. Es geht dabei nichts verloren, die neuere Fassung liegt im Commit. Eine kürzere, eigene Karenzzeit nur für diesen Fall (z. B. 10 s) ist denkbar, wird aber erst eingeführt, wenn die Praxis zeigt, dass das Fenster stört.
 
 ### 6.6 Gemeinsame Einstellungen eines Repos
 
@@ -325,7 +329,7 @@ Einstellungen, die für alle Beteiligten gleich gelten sollen, stehen in der Dat
   - Jedes Profil hat seinen eigenen `watch`-Prozess.
 - **Repos werden über ihren lokalen Ordner identifiziert, nie über die Server-URL.** Dasselbe Repo darf beliebig oft geklont sein (Sperre und Status liegen ohnehin im jeweiligen `.git`). Ein Ordner darf aber nur zu einem Profil gehören. `add` prüft das über eine Markierung in der lokalen Git-Konfiguration (`synk.profile`).
 - **Zuordnung Klon → Konto:** Der Benutzername steht in der Remote-URL (`https://peter@gitlab.example.de/firma/a.git`). Git übergibt ihn an den Credential-Helper, der damit den passenden Token aus dem Schlüsselbund holt. `user.name`/`user.email` werden pro Klon gesetzt.
-- **Konfiguration** pro Profil in `config.json`: Konto, Liste der Repos mit Ordner und Einstellungen (Ruhezeit, Takt, Schwellen, Pause).
+- **Konfiguration** pro Profil in `config.json`: Konto, Liste der Repos mit Ordner und Einstellungen (Karenzzeit, Abrufintervall, Schwellen, Pause).
 - **Anmelden mehrerer Test-Nutzer:** Beim Device-Flow bestätigt der Nutzer im Browser. Ist der Browser noch als Peter angemeldet, würde Paul versehentlich als Peter autorisiert. Deshalb für jeden weiteren Nutzer ein privates Browserfenster verwenden, oder für Tests persönliche Access-Tokens (`synk login --token`).
 - **Zugangsdaten** nur im Schlüsselbund des Systems, nie in Dateien, Protokollen oder Argumenten von Prozessen.
 - **Sprache:** Die CLI-Schnittstelle ist englisch (Befehle, Optionen, Hilfetexte, Textausgabe). Übersetzt wird erst in der GUI (DE/EN).

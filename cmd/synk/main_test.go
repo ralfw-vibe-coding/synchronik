@@ -199,3 +199,50 @@ func TestWatchStatusPauseRemove(t *testing.T) {
 		t.Errorf("status of an empty profile: exit %d", code)
 	}
 }
+
+func TestPendingAndPush(t *testing.T) {
+	env := testenv.New(t)
+	for _, kv := range env.Git.Env {
+		k, v, _ := strings.Cut(kv, "=")
+		t.Setenv(k, v)
+	}
+	t.Setenv("SYNK_HOME", filepath.Join(env.Root, "synk-home"))
+	ctx := context.Background()
+	var out, errOut bytes.Buffer
+	if code := run(ctx, []string{"add", env.Remote, env.Dir("anna")}, &out, &errOut); code != 0 {
+		t.Fatalf("add: %s", errOut.String())
+	}
+	anna := env.Attach("anna")
+	anna.Git("config", "synk.quietTime", "1h")
+	anna.Write("Bericht.docx", "fertig")
+	anna.Write("Entwurf.md", "noch nicht")
+
+	out.Reset()
+	run(ctx, []string{"pending"}, &out, &errOut)
+	if !strings.Contains(out.String(), "waiting   Bericht.docx (sent at ") || !strings.Contains(out.String(), "waiting   Entwurf.md") {
+		t.Fatalf("pending:\n%s", out.String())
+	}
+
+	out.Reset()
+	if code := run(ctx, []string{"push", anna.Path("Bericht.docx")}, &out, &errOut); code != 0 {
+		t.Fatalf("push: exit %d\n%s%s", code, out.String(), errOut.String())
+	}
+	out.Reset()
+	run(ctx, []string{"pending", "--json"}, &out, &errOut)
+	if strings.Contains(out.String(), "Bericht.docx") || !strings.Contains(out.String(), `"state": "waiting"`) {
+		t.Errorf("pending after push:\n%s", out.String())
+	}
+
+	out.Reset()
+	if code := run(ctx, []string{"push"}, &out, &errOut); code != 0 || !strings.Contains(out.String(), ": synced (") {
+		t.Fatalf("push all: exit %d\n%s%s", code, out.String(), errOut.String())
+	}
+	out.Reset()
+	run(ctx, []string{"pending"}, &out, &errOut)
+	if !strings.Contains(out.String(), "nothing pending") {
+		t.Errorf("pending at the end:\n%s", out.String())
+	}
+	if code := run(ctx, []string{"push", env.Root}, &out, &errOut); code != 1 {
+		t.Errorf("push outside any folder: exit %d", code)
+	}
+}
