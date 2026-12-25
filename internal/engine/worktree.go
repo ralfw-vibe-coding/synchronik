@@ -17,8 +17,9 @@ import (
 
 // Message codes of step 6 (stable, part of the status interface).
 const (
-	MsgUpdateDeferred   = "update_deferred"        // path: incoming change waits until the file is closed
-	MsgWaitingForQuiet  = "waiting_for_quiet_time" // detail: number of local changes not yet committed
+	MsgUpdateDeferred   = "update_deferred"             // path: incoming change waits until the file is closed
+	MsgWaitingForQuiet  = "waiting_for_quiet_time"      // detail: number of local changes not yet committed
+	MsgOpenCheckFailed  = "open_file_check_unavailable" // detail: why; only lock files were checked
 	zeroOID             = "0000000000000000000000000000000000000000"
 	updateIndexFileName = "update-index"
 )
@@ -31,7 +32,8 @@ func abs(dir, rel string) string { return filepath.Join(dir, filepath.FromSlash(
 
 // openSet reports which of the given files another program has open: a lock file next
 // to it (Office, LibreOffice) or an open handle (lsof / Restart Manager), architecture 6.3.
-func (e Engine) openSet(ctx context.Context, dir string, paths []string) map[string]bool {
+// If the handle check fails, the result rests on lock files only and a message says so.
+func (e Engine) openSet(ctx context.Context, dir string, paths []string) (map[string]bool, []state.Message) {
 	open := map[string]bool{}
 	siblings := map[string][]string{}
 	var existing []string
@@ -51,13 +53,16 @@ func (e Engine) openSet(ctx context.Context, dir string, paths []string) map[str
 			existing = append(existing, abs(dir, p))
 		}
 	}
-	handles, _ := fsx.OpenFiles(ctx, existing)
+	handles, err := fsx.OpenFiles(ctx, existing)
 	for _, p := range paths {
 		if handles[abs(dir, p)] {
 			open[p] = true
 		}
 	}
-	return open
+	if err != nil {
+		return open, []state.Message{{Code: MsgOpenCheckFailed, Detail: err.Error()}}
+	}
+	return open, nil
 }
 
 // settled reports whether a local file may be touched or committed: unchanged for the
@@ -169,7 +174,8 @@ func (e Engine) updateWorkTree(ctx context.Context, dir, synkDir, target string)
 			candidates = append(candidates, c.path)
 		}
 	}
-	for p := range e.openSet(ctx, dir, candidates) {
+	openFiles, checkMsgs := e.openSet(ctx, dir, candidates)
+	for p := range openFiles {
 		for _, c := range changes {
 			if c.path == p {
 				newDefer[p] = c.oldOID
@@ -179,7 +185,7 @@ func (e Engine) updateWorkTree(ctx context.Context, dir, synkDir, target string)
 
 	if len(newDefer) == 0 && len(list) == 0 {
 		_, err := e.run(ctx, dir, "merge", "-q", "--ff-only", target)
-		return nil, err
+		return checkMsgs, err
 	}
 
 	keep := map[string]bool{}
@@ -231,7 +237,7 @@ func (e Engine) updateWorkTree(ctx context.Context, dir, synkDir, target string)
 		return nil, err
 	}
 
-	var msgs []state.Message
+	msgs := checkMsgs
 	for _, p := range sortedKeys(newDefer) {
 		list = append(list, state.Deferred{Path: p, Old: newDefer[p]})
 		msgs = append(msgs, state.Message{Code: MsgUpdateDeferred, Path: p})
@@ -307,11 +313,10 @@ func (e Engine) processDeferred(ctx context.Context, dir, synkDir string) ([]sta
 	for _, d := range list {
 		paths = append(paths, d.Path)
 	}
-	open := e.openSet(ctx, dir, paths)
+	open, msgs := e.openSet(ctx, dir, paths)
 	quiet := e.quietTime(ctx, dir)
 	now := time.Now()
 
-	var msgs []state.Message
 	var keep []state.Deferred
 	still := map[string]bool{}
 	for _, d := range list {

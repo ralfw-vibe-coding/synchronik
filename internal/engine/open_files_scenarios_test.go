@@ -2,6 +2,8 @@ package engine
 
 import (
 	"os"
+	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -208,5 +210,28 @@ func TestIncomingNewFileMeetsUnsettledLocalFile(t *testing.T) {
 	w.sync(b, state.Conflict)
 	if b.Read("neu.txt") != "anna\n" || len(copiesOf(b, "neu.txt")) != 1 {
 		t.Errorf("files %v", files(b))
+	}
+}
+
+// Without the open-handle check (no lsof), synk says so instead of silently relying on
+// lock files only.
+func TestOpenFileCheckUnavailableIsReported(t *testing.T) {
+	gitPath, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git not in PATH")
+	}
+	w := newWorld(t)
+	a, b := w.add("anna"), w.add("bernd")
+	w.shared("x.txt", "1", a, b)
+	a.Write("x.txt", "2")
+	w.sync(a, state.Synced)
+
+	t.Setenv("PATH", filepath.Dir(gitPath))
+	if _, err := exec.LookPath("lsof"); err == nil {
+		t.Skip("lsof is in the same folder as git")
+	}
+	r := w.sync(b, state.Synced) // the update itself goes through
+	if !hasMessage(r, MsgOpenCheckFailed, "") || b.Read("x.txt") != "2" {
+		t.Errorf("messages %+v", r.Messages)
 	}
 }

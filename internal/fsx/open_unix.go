@@ -4,6 +4,8 @@ package fsx
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -17,7 +19,8 @@ const lsofTimeout = 5 * time.Second
 func BeingWritten(path string) bool { return false }
 
 // OpenFiles reports which of the given files are held open by some process, using lsof.
-// Without lsof nothing is detected (the lock file check still applies).
+// An error means the check could not be done (no lsof, timeout); the result is then
+// incomplete and only the lock file check applies.
 func OpenFiles(ctx context.Context, paths []string) (map[string]bool, error) {
 	open := map[string]bool{}
 	if len(paths) == 0 {
@@ -25,7 +28,7 @@ func OpenFiles(ctx context.Context, paths []string) (map[string]bool, error) {
 	}
 	bin, err := exec.LookPath("lsof")
 	if err != nil {
-		return open, nil
+		return open, fmt.Errorf("lsof not found")
 	}
 	// lsof reports resolved paths (e.g. /private/var on macOS).
 	byReal := map[string]string{}
@@ -44,7 +47,14 @@ func OpenFiles(ctx context.Context, paths []string) (map[string]bool, error) {
 	// lsof can block on unreachable network volumes; never let it stall a sync pass.
 	ctx, cancel := context.WithTimeout(ctx, lsofTimeout)
 	defer cancel()
-	out, _ := exec.CommandContext(ctx, bin, args...).Output() // exit 1: none open
+	out, err := exec.CommandContext(ctx, bin, args...).Output()
+	if ctx.Err() != nil {
+		return open, fmt.Errorf("lsof did not answer within %s", lsofTimeout)
+	}
+	var ee *exec.ExitError
+	if err != nil && !(errors.As(err, &ee) && ee.ExitCode() == 1) { // exit 1: none open
+		return open, fmt.Errorf("lsof failed: %v", err)
+	}
 	for _, line := range strings.Split(string(out), "\n") {
 		if name, ok := strings.CutPrefix(line, "n"); ok {
 			if p, ok := byReal[name]; ok {

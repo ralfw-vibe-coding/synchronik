@@ -37,8 +37,11 @@ var (
 // Restart Manager, which only reports and never disturbs the programs.
 func OpenFiles(ctx context.Context, paths []string) (map[string]bool, error) {
 	open := map[string]bool{}
-	if err := rstrtmgr.Load(); err != nil {
+	if len(paths) == 0 {
 		return open, nil
+	}
+	if err := rstrtmgr.Load(); err != nil {
+		return open, err
 	}
 	for _, p := range paths {
 		if ctx.Err() != nil {
