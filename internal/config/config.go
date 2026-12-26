@@ -30,7 +30,11 @@ type Account struct {
 // Config is the configuration of one profile.
 type Config struct {
 	Accounts []Account `json:"accounts,omitempty"`
-	Repos    []Repo    `json:"repos"`
+	// OAuthApps maps a GitLab instance URL to the Application ID of the organization's
+	// OAuth application "Synchronik". It is kept across logout, so logging in again
+	// needs no ID. synk itself contains none (architecture 7).
+	OAuthApps map[string]string `json:"oauth_apps,omitempty"`
+	Repos     []Repo            `json:"repos"`
 }
 
 // SetAccount adds or replaces the account for an instance (one per instance and profile;

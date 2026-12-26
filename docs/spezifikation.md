@@ -17,6 +17,19 @@ Damit kann eine Organisation ihre Dateiablage statt mit SharePoint, Dropbox oder
 - Die Organisation legt fest, welche Repos sie braucht, zum Beispiel ein persönliches Repo pro Mitarbeiter sowie Repos für Teams, Abteilungen (Buchhaltung, Geschäftsführung) und Projekte.
 - **Zugriffsrechte gibt es nur auf Repo-Ebene**, lesend oder schreibend. Ein Mitarbeiter kann mehreren Repos zugeordnet sein.
 - GitLab-Gruppen und -Untergruppen bilden die Struktur der Organisation ab. Rechte werden über Gruppen vererbt.
+
+### 2.1 Einrichtung ohne Access-Tokens
+
+Laien legen nie ein Access-Token an. Der Ablauf:
+
+1. **Admin:** legt in GitLab sein Konto an, dann eine Gruppe für die Organisation, darin die Team-Repos, und lädt die Nutzer in die Repos (oder Gruppen) ein: Rolle Reporter zum Lesen, Developer zum Schreiben. Das geschieht im GitLab-Web, ohne synk.
+   - Einmalig: eine OAuth-Anwendung „Synchronik“ in der Gruppe der Organisation (gitlab.com) bzw. für die ganze Instanz (eigener Server). Nicht vertraulich, Scopes `read_api`, `read_repository`, `write_repository`, Option „Device authorization grant“ eingeschaltet (sie ist bei neuen Anwendungen aus). Die Application ID gibt der Admin an die Nutzer weiter. synk enthält keine ID, weil jede Organisation ihre eigene Anwendung nutzt.
+2. **Nutzer:** legt bei der Einladung sein GitLab-Konto an, vielleicht auch ein persönliches Repo.
+3. **Nutzer in der Synchronik-App:** „Anmelden bei GitLab“. Der Browser öffnet sich mit eingetragenem Code, der Nutzer bestätigt „Synchronik erlauben“. Adresse der Instanz und Application ID kommen vom Admin, später per Einladungslink oder Einrichtungsdatei, damit niemand sie abtippen muss. Im MVP: `synk login --client-id <id> [<adresse>]`.
+4. Die App zeigt die Repos, in denen er Mitglied ist, mit seiner Rolle. Er wählt eines und einen Ordner. Die URL muss er nicht kennen.
+5. Danach meldet er sich nie wieder an: synk erneuert die Anmeldung selbst, bis er sie in GitLab widerruft oder sich abmeldet.
+
+Persönliche Access-Tokens (`synk login --token`) bleiben für Tests und Profis.
   - Rolle *Reporter* = lesen
   - Rolle *Developer* = schreiben
   - Rolle *Maintainer/Owner* = verwalten, Sonderrechte (z. B. DSGVO-Löschung)
@@ -58,8 +71,8 @@ Die Spalte **MVP** zeigt, was in die erste Version gehört (siehe Abschnitt 6).
 |---|---|---|
 | F1 | **Konten:** Anmeldung bei GitLab im Client per Device-Flow. Der Client sieht nie ein Passwort. Zugangsdaten liegen im Schlüsselbund (Mac) bzw. in der Anmeldeinformationsverwaltung (Windows). | ja (ein Konto, eine GitLab-Instanz). Zuerst Anmeldung per Access-Token (`synk login`), Device-Flow folgt |
 | F2 | **Mehrere Konten/Instanzen** gleichzeitig | später |
-| F3 | **Repos hinzufügen** per URL | ja |
-| F4 | **Repos auswählen** aus der Gruppenstruktur des Kontos (Gruppenbaum) | später (GUI) |
+| F3 | **Repos hinzufügen** per URL oder Projektname („gruppe/projekt“) | ja |
+| F4 | **Repos auswählen** aus den Repos, in denen der Nutzer Mitglied ist, mit Rolle (später als Gruppenbaum) | ja: `synk repos [--json]` als Grundlage. Auswahl in der GUI später |
 | F5 | **Ablageort:** pro Repo frei wählbarer lokaler Ordner | ja |
 | F6 | **Teilmengen:** nur ausgewählte Unterordner synchronisieren (Sparse Checkout) | später |
 | F7 | **Automatik pro Repo:** Commit nach einer Karenzzeit (Standard 2 Min. nach der letzten Änderung), Abrufintervall für den Abgleich mit dem Server (Standard 1 Min.), Pause-Schalter | ja |
@@ -111,8 +124,8 @@ Die Spalte **MVP** zeigt, was in die erste Version gehört (siehe Abschnitt 6).
 
 ### Umfang
 
-1. **Anmelden:** `synk login <gitlab-url>` per Device-Flow (OAuth-Anwendung auf der Instanz registriert). Funktioniert mit gitlab.com und selbst betriebenen Instanzen. Token im Schlüsselbund des Systems. Git erhält die Zugangsdaten über `synk` als Credential-Helper. Zum Testen gibt es zusätzlich einen persönlichen Access-Token.
-2. **Einrichten:** `synk add <repo-url> <folder> [--full-history]` mit partiellem Clone (bzw. vollständiger Historie, F31), Git-Konfiguration nach architektur.md, LFS-Regeln (`.gitattributes`) anlegen, falls noch nicht vorhanden, Zugriffsrecht (lesen/schreiben) über die API ermitteln.
+1. **Anmelden:** `synk login [<gitlab-url>]` per Device-Flow im Browser (OAuth-Anwendung auf der Instanz registriert, siehe 2.1). Funktioniert mit gitlab.com und selbst betriebenen Instanzen. Anmeldung im Schlüsselbund des Systems, sie erneuert sich selbst. Git erhält die Zugangsdaten über `synk` als Credential-Helper. Zum Testen gibt es zusätzlich das persönliche Access-Token (`--token`). `synk repos` listet die Repos des Kontos.
+2. **Einrichten:** `synk add <gruppe/projekt | repo-url> <folder> [--full-history]` mit partiellem Clone (bzw. vollständiger Historie, F31), Git-Konfiguration nach architektur.md, LFS-Regeln (`.gitattributes`) anlegen, falls noch nicht vorhanden, Zugriffsrecht (lesen/schreiben) über die API ermitteln.
 3. **Synchronisieren:** `synk sync` führt einen Durchlauf aus, `synk watch` läuft dauerhaft (Abrufintervall und Ende der Karenzzeit). Umfang: F7–F14, F20 (erkennen und anhalten).
 4. **Steuern:** `synk status [--json]`, `synk pause|resume`, `synk remove <repo>` (nur abmelden, lokale Dateien bleiben).
    **Jetzt senden:** `synk pending [--json]` zeigt, was noch nicht auf dem Server ist. `synk push [<ordner oder datei>...]` sendet sofort, ohne Karenzzeit. In der GUI: Liste „wartet auf Versand“, „Jetzt senden“ für einzelne Dateien oder alle.
@@ -157,6 +170,7 @@ Alle Szenarien laufen automatisiert, die meisten gegen lokale Test-Repos, einige
 | A23 | A und ein Agent bearbeiten gleichzeitig verschiedene Stellen derselben Markdown-Notiz | sauber zusammengeführt, keine Konfliktkopie |
 | A24 | Ein Agent arbeitet in einem Worktree außerhalb des Ordners und führt seinen Zweig danach im Hauptordner zusammen | synk synchronisiert währenddessen ungestört. Das Zusammenführen kommt als normaler Commit bei allen an |
 | A25 | Im synchronisierten Ordner liegt ein Unterordner mit eigenem `.git` (z. B. versehentlich angelegter Worktree) | wird nicht gesichert, Hinweis im Status |
+| A26 | Neuer Nutzer: Einladung angenommen, `synk login`, im Browser bestätigt, `synk repos`, `synk add gruppe/projekt <ordner>` | ohne Access-Token eingerichtet, Rolle richtig erkannt. Nach Ablauf des Access-Tokens (2 Stunden) synchronisiert synk weiter, ohne Nachfrage |
 
 ## 7. Offene Fragen
 

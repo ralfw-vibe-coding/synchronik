@@ -11,12 +11,12 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 
 	"synchronik/internal/config"
 	"synchronik/internal/engine"
 	"synchronik/internal/git"
 	"synchronik/internal/gitlab"
-	"synchronik/internal/keychain"
 	"synchronik/internal/plan"
 	"synchronik/internal/state"
 )
@@ -30,16 +30,25 @@ Usage:
   synk [--profile <name>] <command> [arguments]
 
 Commands:
-  login [--token-stdin] [<gitlab address>]
-              Log in to GitLab (default https://gitlab.com) with an access token
-              (scopes read_api, read_repository, write_repository). The token
-              goes into the system keychain, per profile.
+  login --client-id <id> [--no-browser] [--json] [<gitlab address>]
+              Log in to GitLab (default https://gitlab.com): confirm in the
+              browser that Synchronik may access your repositories. <id> is the
+              Application ID of your organization's OAuth application
+              "Synchronik" (from your administrator; remembered for later
+              logins). The login goes into the system keychain, per profile,
+              and renews itself.
+  login --token | --token-stdin [<gitlab address>]
+              Log in with a personal access token instead (scopes read_api,
+              read_repository, write_repository).
   logout [<gitlab address>]
-              Remove the login and its token from the profile.
-  add [--full-history] [--user-name <name>] [--user-email <email>] <url> <folder>
+              Remove the login from the profile.
+  repos [--json] [<gitlab address>]
+              List the repositories you are a member of, with your role.
+  add [--full-history] [--user-name <name>] [--user-email <email>] <repository> <folder>
               Clone a repository into a new, empty folder and register it.
-              For GitLab addresses, log in first; author and access rights
-              (read-only or read-write) come from the GitLab account.
+              <repository> is "group/project" (from "synk repos"), a GitLab
+              address, or a local path. Author and access rights (read-only or
+              read-write) come from the GitLab account.
   sync [<folder>...]
               Run one sync pass for the given folders, or for all registered
               folders of the profile. Exit code 0 only if all are synced.
@@ -142,9 +151,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	case "login":
 		return cmdLogin(ctx, *profile, fs.Args()[1:], stdin, stdout, stderr)
 	case "logout":
-		return cmdLogout(*profile, fs.Args()[1:], stdout, stderr)
+		return cmdLogout(ctx, *profile, fs.Args()[1:], stdout, stderr)
+	case "repos":
+		return cmdRepos(ctx, *profile, fs.Args()[1:], stdout, stderr)
 	case "credential":
-		return cmdCredential(*profile, fs.Args()[1:], stdin, stdout, stderr)
+		return cmdCredential(ctx, *profile, fs.Args()[1:], stdin, stdout, stderr)
 	case "version":
 		return cmdVersion(ctx, stdout, stderr)
 	case "help", "-h", "--help":
@@ -203,13 +214,19 @@ func cmdAdd(ctx context.Context, profile string, args []string, stdout, stderr i
 		Remote: remote, Dir: fs.Arg(1), Profile: profile,
 		UserName: *userName, UserEmail: *userEmail, FullHistory: *fullHistory,
 	}
-	if repo, ok := gitlab.ParseRepoURL(remote); ok {
+	if !strings.Contains(remote, "://") && !filepath.IsAbs(remote) {
+		if opts.Remote, err = projectURL(profDir, remote); err != nil {
+			fmt.Fprintf(stderr, "synk: %v\n", err)
+			return 1
+		}
+	}
+	if repo, ok := gitlab.ParseRepoURL(opts.Remote); ok {
 		if err := prepareGitLabAdd(ctx, profDir, profile, repo, &opts); err != nil {
 			fmt.Fprintf(stderr, "synk: %v\n", err)
 			return 1
 		}
-		remote = opts.Remote
 	}
+	remote = opts.Remote
 	dir, err := newEngine().Add(ctx, opts)
 	if err != nil {
 		fmt.Fprintf(stderr, "synk: add failed: %v\n", err)
@@ -232,6 +249,22 @@ func cmdAdd(ctx context.Context, profile string, args []string, stdout, stderr i
 	return 0
 }
 
+// projectURL turns "group/project" into the address of the repository at the profile's
+// GitLab instance.
+func projectURL(profDir, project string) (string, error) {
+	cfg, err := config.Load(profDir)
+	if err != nil {
+		return "", err
+	}
+	switch len(cfg.Accounts) {
+	case 0:
+		return "", fmt.Errorf("%q is no folder, and the profile is not logged in to GitLab; run \"synk login\" first", project)
+	case 1:
+		return cfg.Accounts[0].URL + "/" + strings.Trim(strings.TrimSuffix(project, ".git"), "/") + ".git", nil
+	}
+	return "", fmt.Errorf("the profile is logged in to several GitLab instances; give the full address of %q", project)
+}
+
 // prepareGitLabAdd checks login and access rights for a GitLab repository and completes
 // the options: user name in the URL, author from the account, read-only for roles that
 // may not push (F14).
@@ -247,11 +280,11 @@ func prepareGitLabAdd(ctx context.Context, profDir, profile string, repo gitlab.
 	if repo.Username != "" && repo.Username != a.Username {
 		return fmt.Errorf("the address names user %s, but profile %q is logged in as %s", repo.Username, profile, a.Username)
 	}
-	token, err := keychain.Get(profile, keychain.Account(a.Username, repo.Host))
+	secret, err := accountSecret(ctx, profile, profDir, a)
 	if err != nil {
-		return fmt.Errorf("no token for %s in the keychain (%v); run \"synk --profile %s login %s\"", a.Username, err, profile, repo.Base)
+		return err
 	}
-	level, err := newGitLab(repo.Base, token).ProjectAccess(ctx, repo.Project)
+	level, err := secret.Client(repo.Base).ProjectAccess(ctx, repo.Project)
 	var ae *gitlab.Error
 	switch {
 	case errors.As(err, &ae) && ae.Status == 404:
