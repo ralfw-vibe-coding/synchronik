@@ -276,7 +276,7 @@
         <div class="err" id="fErr"></div>
       </div>
       <div id="fAttn"></div>
-      <h3>Noch nicht auf dem Server</h3>
+      <h3 id="fPendingHead">Noch nicht auf dem Server</h3>
       <div id="fPending"></div>
       <h3 class="row"><span class="grow">Letzte Änderungen</span><button class="link" id="fAllActivity" style="text-transform:none;letter-spacing:0;font-size:12px;font-weight:500">Alle anzeigen</button></h3>
       <div id="fRecent"><p class="muted">Lade …</p></div>
@@ -346,7 +346,7 @@ function describe(m) {
     case "conflict_copy_open": return { sev: "bad", title: `Konflikt bei ${base(d || p)}`, text: `Die Datei wurde gleichzeitig hier und anderswo geändert. Die andere Fassung hat den Namen behalten, die zweite liegt daneben als „${base(p)}“. Vergleiche beide, übernimm, was du brauchst, und lösche dann die Kopie.`, open: p };
     case "conflict_copy_created": return { sev: "bad", title: `Konfliktkopie angelegt: ${base(d || p)}`, text: `Beide Fassungen sind erhalten.`, open: d };
     case "deletions_held": return { sev: "warn", title: `${plural(+d || 0, "Löschung", "Löschungen")} zurückgehalten`, text: `So viele Löschungen auf einmal sind oft ein Versehen, z. B. ein verschobener Ordner. Sie gehen erst raus, wenn du bestätigst.`, deletions: true };
-    case "read_only_local_changes": return { sev: "warn", title: `${plural(+d || 0, "Änderung", "Änderungen")} in einem Nur-Lese-Ordner`, text: `Du darfst in diesem Ordner nur lesen. Lokale Änderungen werden nicht gesendet; speichere eigene Fassungen besser woanders.` };
+    case "read_only_local_changes": return { sev: "info", title: `${plural(+d || 0, "Änderung bleibt", "Änderungen bleiben")} nur auf diesem Rechner`, text: `Du darfst in diesem Ordner nur lesen. Eigene Änderungen werden nicht gesendet; speichere eigene Fassungen besser woanders.` };
     case "read_only_local_commits": return { sev: "warn", title: `Lokale Sicherungen in einem Nur-Lese-Ordner`, text: `Hier wurden Änderungen gesichert, die nicht gesendet werden dürfen.` };
     case "auth_failed": return { sev: "bad", title: `Anmeldung abgelaufen`, text: `GitLab nimmt die Anmeldung nicht mehr an. Bitte melde dich neu an.`, relogin: true };
     case "push_denied": return { sev: "bad", title: `Keine Schreibrechte`, text: `GitLab lässt dich in diesem Ordner nichts ändern. Frag die Person, die das Repo verwaltet.` };
@@ -574,6 +574,7 @@ function renderFolder() {
   $("fTime").textContent = r.time ? `zuletzt abgeglichen ${ago(r.time)}` : "";
   const p = pendingOf(r.repo), s = p.filter(sendable);
   $("fRO").classList.toggle("hidden", !r.read_only);
+  $("fPendingHead").textContent = r.read_only ? "Nur auf diesem Rechner" : "Noch nicht auf dem Server";
   $("fPush").disabled = !s.length;
   $("fPush").textContent = s.length ? `Jetzt senden (${s.length})` : "Jetzt senden";
   $("fPush").title = r.read_only ? "Nur Lesezugriff: aus diesem Ordner wird nichts gesendet." : s.length ? "" : "Nichts zu senden.";
@@ -589,7 +590,7 @@ function renderFolder() {
   if (!p.length) pe.innerHTML = `<p class="muted">${r.read_only ? "Keine lokalen Änderungen." : "Alles ist auf dem Server."}</p>`;
   else {
     pe.innerHTML = `<table class="card"><tr><th>Datei</th><th style="width:42%">Stand</th></tr>${p.map(f =>
-      `<tr><td class="ellipsis" title="${esc(f.path)}">${esc(f.path)}</td><td class="muted small">${esc(r.read_only && f.state === "blocked" ? "wird nicht gesendet (nur Lesezugriff)" : pendingWords[f.state] || f.state)}${f.state === "waiting" && f.ready_at ? " · " + until(f.ready_at) : ""}</td></tr>`).join("")}</table>`;
+      `<tr><td class="ellipsis" title="${esc(f.path)}">${esc(f.path)}</td><td class="muted small">${esc(r.read_only && f.state === "blocked" ? "wird nicht gesendet" : pendingWords[f.state] || f.state)}${f.state === "waiting" && f.ready_at ? " · " + until(f.ready_at) : ""}</td></tr>`).join("")}</table>`;
   }
 }
 const folderAction = (fn, label) => async e => {

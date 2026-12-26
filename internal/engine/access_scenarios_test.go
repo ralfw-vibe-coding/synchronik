@@ -50,7 +50,7 @@ func TestA12_ReadOnlyFolderReceivesButNeverSends(t *testing.T) {
 	head := d.Head()
 	d.Write("plan.txt", "dwalin\n")
 	d.Write("neu.txt", "neu\n")
-	r := w.sync(d, state.Problem)
+	r := w.sync(d, state.Synced) // a note, not a problem: everything still arrives
 	if !hasMessage(r, MsgReadOnlyLocalChanges, "") || d.Head() != head {
 		t.Fatalf("messages %+v, head moved: %v", r.Messages, d.Head() != head)
 	}
@@ -58,7 +58,7 @@ func TestA12_ReadOnlyFolderReceivesButNeverSends(t *testing.T) {
 	// Changes from others still arrive; dwalin's edited file is kept, the rest updates.
 	a.Write("other.txt", "x\n")
 	w.sync(a, state.Synced)
-	w.sync(d, state.Problem)
+	w.sync(d, state.Synced)
 	if d.Read("other.txt") != "x\n" || d.Read("plan.txt") != "dwalin\n" {
 		t.Fatalf("other.txt / plan.txt not as expected")
 	}

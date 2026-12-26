@@ -209,7 +209,7 @@ func (e Engine) syncLocked(ctx context.Context, dir, gitDir string, r state.Resu
 	switch {
 	case len(created) > 0 || len(open) > 0:
 		r.Status = state.Conflict
-	case hasCode(r.Messages, MsgCaseCollision, MsgDeletionsHeld, MsgUpdateBlocked, MsgRepoSettingsInvalid, MsgReadOnlyLocalChanges) || hasProblemCode(problems):
+	case hasCode(r.Messages, MsgCaseCollision, MsgDeletionsHeld, MsgUpdateBlocked, MsgRepoSettingsInvalid) || hasProblemCode(problems):
 		r.Status = state.Problem
 	case hasCode(r.Messages, MsgUpdateDeferred, MsgWaitingForQuiet, MsgStaleSaveMerged):
 		r.Status = state.Pending
@@ -219,11 +219,12 @@ func (e Engine) syncLocked(ctx context.Context, dir, gitDir string, r state.Resu
 	return e.withHead(ctx, dir, r)
 }
 
-// hasProblemCode reports messages from commitLocal that need the user (not just waiting).
+// hasProblemCode reports messages from commitLocal that need the user (not just waiting;
+// local changes in a read-only folder are a note: everything else still arrives).
 func hasProblemCode(msgs []state.Message) bool {
 	for _, m := range msgs {
 		switch m.Code {
-		case MsgWaitingForQuiet, MsgStaleSaveMerged, MsgConflictCopyCreated:
+		case MsgWaitingForQuiet, MsgStaleSaveMerged, MsgConflictCopyCreated, MsgReadOnlyLocalChanges:
 		default:
 			return true
 		}
