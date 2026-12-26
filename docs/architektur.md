@@ -392,7 +392,20 @@ Einstellungen, die für alle Beteiligten gleich gelten sollen, stehen in der Dat
 **Verteilung:**
 - MVP / Pilotkunden: **Bauen aus dem Quellcode auf dem Zielrechner** mit `scripts/install.sh` bzw. `scripts/install.ps1` (installieren fehlendes Go und Git LFS ohne Admin-Rechte, prüfen Prüfsummen). Kein Signieren nötig. Siehe [installation.md](installation.md).
 - Danach: signierte Einzeldateien zum Herunterladen, auf dem Mac zusätzlich per Homebrew-Tap, unter Windows per winget.
+- Für Laien: eine fertige App mit GUI und synk (siehe GUI oben), ohne Go auf dem Zielrechner.
 - Später: ein Installer mit GUI, CLI und Git (`.dmg` bzw. `.msi`/MSIX) und automatischer Aktualisierung. Für Firmen-IT zusätzlich verteilbar über Softwareverteilung (MDM, Intune).
+
+**GUI (Entscheidung 2026-12-27):** Wails v3 (Go plus die Webansicht des Systems: WebKit auf dem Mac, WebView2 unter Windows). Die Oberfläche ist HTML/CSS/JS ohne npm-Kette, das Go-Programm dahinter ruft nur `synk` auf.
+- Eigenes Go-Modul `gui/`, damit die Abhängigkeiten von synk klein bleiben. Die GUI braucht auf dem Mac cgo (WebKit); die Regel `CGO_ENABLED=0` gilt nur für synk. Unter Windows baut die GUI ohne cgo, also auch vom Mac aus.
+- Gründe gegen Electron: Die App läuft dauerhaft im Hintergrund (Größe ca. 150–250 MB und Speicherbedarf von Chromium), und Node/npm wären eine zweite Werkzeugkette. Ersatz, falls Wails nicht trägt: Tauri (gleiche HTML-Oberfläche).
+- Paket: `Synchronik.app` enthält `Contents/MacOS/synchronik` (GUI) und `Contents/MacOS/synk`. Die GUI findet synk neben sich (sonst `SYNK_BIN` oder `PATH`). Die App hat ein Symbol im Dock bzw. in der Taskleiste (ein Klick öffnet das Hauptfenster) und eines in der Menüleiste bzw. im Infobereich (Kurzübersicht). Schließen des Fensters beendet die App nicht. Bauen: `gui/build_mac.sh`.
+- Symbole: Quelle `gui/app-icon/git-cloud-icon-gold.svg`. `gui/app-icon/make_icons.sh` erzeugt daraus `gui/icons/` (App-Symbol mit Rand, `.icns`, Vorlage für die Menüleiste: schwarz auf transparent, macOS färbt sie für hell/dunkel). Die erzeugten Dateien sind eingecheckt, damit das Bauen ohne Bildwerkzeuge geht.
+- Die GUI startet `synk watch` für ihr Profil, falls keiner läuft und das Profil Ordner hat, und beendet ihn beim Beenden der App.
+- Die Seiten liegen in `gui/frontend/` und werden mit `application.BundledAssetFileServer` ausgeliefert: Nur dieser liefert auch die Wails-Laufzeit `/wails/runtime.js`, ohne die keine Seite Daten bekommt. Wails nimmt den Ordner mit `index.html` als Wurzel, die Adresse ist also `/index.html`. Ein Test (`gui/assets_test.go`) prüft beides.
+- Aus dem Finder gestartete Apps bekommen nur einen minimalen `PATH`. Die GUI ergänzt ihn für synk und git um den eigenen Programmordner, `~/.local/bin`, `/opt/homebrew/bin` und `/usr/local/bin`, damit z. B. git-lfs gefunden wird.
+- Aufbau des Hauptfensters: Seitenleiste mit Übersicht, Aktivität, Verlauf, Versionen, Einstellungen, den Ordnern und dem Konto. Ohne Anmeldung bzw. ohne Ordner führt das Fenster durch Anmelden und Ordnerwahl. Die Seiten lassen sich über die Adresse öffnen (`#pick`, `#login`, `#folder=<pfad>`), z. B. für Bildschirmfotos mit Beispieldaten.
+- `synk add` prüft vor dem Klonen, ob Git LFS da ist, und entfernt bei einem Fehler den angelegten Ordner wieder (er war leer, nichts darin gehört dem Nutzer), damit ein zweiter Versuch geht. `synk repos` lässt Projekte weg, die zur Löschung vorgemerkt sind.
+- Später gehören auch git-lfs (Mac) bzw. MinGit mit git-lfs (Windows) ins Paket, damit Laien nichts nachinstallieren.
 
 **Signieren:** sobald fertige Programme verteilt werden (nicht für das Bauen aus dem Quellcode).
 - Mac: Apple Developer ID plus Notarisierung (Apple Developer Program, jährliche Gebühr).

@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="title">
+  <title id="title">Git Cloud</title>
+  <rect x="12" y="12" width="1000" height="1000" rx="158" fill="#35165F"/>
+  <g fill="none" stroke="#FFFFFF" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M383 714 H266
+      C168 714 117 640 117 552
+      C117 457 183 385 270 382
+      C295 246 388 164 512 164
+      C636 164 729 246 754 382
+      C841 385 907 457 907 552
+      C907 640 856 714 758 714
+      H530" stroke-width="46"/>
+    <path d="M456 359 V813
+      M456 653 C456 589 503 573 554 551 C603 530 626 494 626 462"
+      stroke-width="40"/>
+  </g>
+  <g fill="#FFFFFF">
+    <circle cx="456" cy="359" r="52"/>
+    <circle cx="626" cy="462" r="52"/>
+    <circle cx="456" cy="813" r="52"/>
+  </g>
+</svg>

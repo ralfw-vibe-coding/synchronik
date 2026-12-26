@@ -131,6 +131,15 @@ func TestAddChecksAccessRights(t *testing.T) {
 	}
 }
 
+// The GUI asks a new profile for its state: no folders and no login is a state, not an error.
+func TestStatusJSONOfNewProfile(t *testing.T) {
+	t.Setenv("SYNK_HOME", t.TempDir())
+	code, out, errOut := runIn(t, "", "--profile", "neu", "status", "--json")
+	if code != 0 || !strings.Contains(out, `"accounts": []`) || !strings.Contains(out, `"repos": []`) {
+		t.Errorf("exit %d: %s%s", code, out, errOut)
+	}
+}
+
 func TestNoFoldersSaysWhereItLooked(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("SYNK_HOME", home)

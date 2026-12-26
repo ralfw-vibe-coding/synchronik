@@ -517,13 +517,23 @@ func cmdStatus(ctx context.Context, profile string, args []string, stdout, stder
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
+	out := statusOutput{Profile: profile, Watching: watching(profile), Accounts: []accountInfo{}, Repos: []state.Result{}}
+	if profDir, err := profileDir(profile); err == nil {
+		if cfg, err := config.Load(profDir); err == nil {
+			for _, a := range cfg.Accounts {
+				out.Accounts = append(out.Accounts, accountInfo{URL: a.URL, Username: a.Username, Name: a.Name})
+			}
+			out.OAuthApps = cfg.OAuthApps
+		}
+	}
 	dirs, err := folders(profile, fs.Args())
-	if err != nil {
+	if err != nil && *asJSON && fs.NArg() == 0 {
+		dirs = nil // a new profile: no folders yet, which is a state, not an error
+	} else if err != nil {
 		fmt.Fprintf(stderr, "synk: %v\n", err)
 		return 1
 	}
 	eng := newEngine()
-	out := statusOutput{Profile: profile, Watching: watching(profile)}
 	for _, d := range dirs {
 		abs, err := filepath.Abs(d)
 		if err != nil {
@@ -554,9 +564,20 @@ func cmdStatus(ctx context.Context, profile string, args []string, stdout, stder
 
 // statusOutput is the JSON of "synk status --json", read by the GUI.
 type statusOutput struct {
-	Profile  string         `json:"profile"`
-	Watching bool           `json:"watching"` // a "synk watch" process runs for the profile
-	Repos    []state.Result `json:"repos"`
+	Profile  string        `json:"profile"`
+	Watching bool          `json:"watching"` // a "synk watch" process runs for the profile
+	Accounts []accountInfo `json:"accounts"` // GitLab logins of the profile
+	// OAuthApps are the remembered application IDs per instance (not secret), so the
+	// GUI can log in again without asking for them.
+	OAuthApps map[string]string `json:"oauth_apps,omitempty"`
+	Repos     []state.Result    `json:"repos"`
+}
+
+// accountInfo is a login of the profile, without secrets.
+type accountInfo struct {
+	URL      string `json:"url"`
+	Username string `json:"username"`
+	Name     string `json:"name"`
 }
 
 // watching reports whether "synk watch" holds the profile's watch lock.

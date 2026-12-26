@@ -26,8 +26,10 @@ type AddOptions struct {
 }
 
 // Add clones a repository into a folder and prepares it for synchronization.
-// It returns the absolute folder path.
-func (e Engine) Add(ctx context.Context, o AddOptions) (string, error) {
+// It returns the absolute folder path. If it fails, it removes what it created, so the
+// same command can simply be run again: the folder was empty before, and nothing in it
+// is the user's.
+func (e Engine) Add(ctx context.Context, o AddOptions) (_ string, err error) {
 	dir, err := filepath.Abs(o.Dir)
 	if err != nil {
 		return "", err
@@ -39,6 +41,21 @@ func (e Engine) Add(ctx context.Context, o AddOptions) (string, error) {
 	if nonEmpty {
 		return "", fmt.Errorf("folder %s exists and is not empty", dir)
 	}
+	// Check Git LFS first: without it the clone could not be finished.
+	if _, lerr := e.run(ctx, "", "lfs", "version"); lerr != nil {
+		return "", fmt.Errorf("%w: Git LFS is not installed (https://git-lfs.com)", errLFS)
+	}
+	_, statErr := os.Stat(dir)
+	existed := statErr == nil
+	defer func() {
+		if err == nil {
+			return
+		}
+		_ = os.RemoveAll(dir)
+		if existed {
+			_ = os.Mkdir(dir, 0o755)
+		}
+	}()
 	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
 		return "", err
 	}

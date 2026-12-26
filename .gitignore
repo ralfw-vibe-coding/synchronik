@@ -21,3 +21,6 @@ Thumbs.db
 
 # Manual experiments and kept test worlds (SYNK_TEST_KEEP=1)
 /sandbox/
+
+# GUI build output
+gui/build/

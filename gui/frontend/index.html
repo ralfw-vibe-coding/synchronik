@@ -1,0 +1,644 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #f5f5f7; --side: #ececef; --sideSel: #d9dbe1; --panel: #fff; --line: #e3e3e8; --text: #1d1d1f; --muted: #6e6e73;
+    --accent: #2f6fde; --accentSoft: #e6eefc; --ok: #2e9d5b; --wait: #c98a12; --bad: #d1453b; --info: #6b5bd6;
+    --warnSoft: #fff4dc; --warnText: #8a5d00; --badSoft: #fde6e4; --badText: #a7281f; --roSoft: #efe9ff; --roText: #5a45c8; --chip: #eef0f4;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1e1e20; --side: #252528; --sideSel: #3a3a3e; --panel: #2c2c2f; --line: #3a3a3d; --text: #f2f2f7; --muted: #9a9aa0;
+      --accentSoft: #22324f; --warnSoft: #3b3220; --warnText: #f0c46a; --badSoft: #43201e; --badText: #ff8f86; --roSoft: #2f2848; --roText: #b8a8ff; --chip: #3a3a3e;
+    }
+  }
+  * { box-sizing: border-box; min-width: 0; }
+  html, body { height: 100%; }
+  body { margin: 0; font: 13.5px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: var(--bg); color: var(--text);
+         user-select: none; -webkit-user-select: none; overflow: hidden; }
+  button, input { font: inherit; color: inherit; }
+  .muted { color: var(--muted); } .small { font-size: 12px; }
+  .row { display: flex; align-items: center; gap: 8px; }
+  .grow { flex: 1; }
+  .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wrap { overflow-wrap: anywhere; }
+  .hidden { display: none !important; }
+  h1 { font-size: 22px; margin: 0 0 4px; font-weight: 650; }
+  h2 { font-size: 20px; margin: 0 0 2px; font-weight: 650; }
+  h3 { font-size: 13px; margin: 22px 0 8px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+  .sub { color: var(--muted); margin: 0 0 18px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; flex: none; background: #a1a1a6; display: inline-block; }
+  .st-synced { background: var(--ok); } .st-pending, .st-busy { background: var(--wait); }
+  .st-conflict, .st-problem, .st-error, .st-history_rewritten { background: var(--bad); }
+  .btn { border: 1px solid var(--line); background: var(--panel); border-radius: 7px; padding: 5px 12px; font-size: 13px; cursor: pointer; white-space: nowrap; }
+  .btn:hover:not(:disabled) { filter: brightness(.97); }
+  .btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .btn.danger { color: var(--bad); }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .btn.sm { padding: 2px 9px; font-size: 12px; }
+  .link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font-size: inherit; }
+  .badge { font-size: 11px; padding: 1px 7px; border-radius: 10px; background: var(--chip); white-space: nowrap; display: inline-block; }
+  .badge.ro { background: var(--roSoft); color: var(--roText); }
+  .badge.warn { background: var(--warnSoft); color: var(--warnText); }
+  .badge.err { background: var(--badSoft); color: var(--badText); }
+  .badge.soon { background: var(--chip); color: var(--muted); font-size: 10px; }
+  input[type=text] { width: 100%; border: 1px solid var(--line); border-radius: 7px; padding: 7px 9px; background: var(--panel); -webkit-user-select: text; user-select: text; }
+  .err { color: var(--bad); font-size: 12.5px; margin-top: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .err:empty { display: none; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin-bottom: 12px; }
+  .card.attn-bad { border-left: 4px solid var(--bad); } .card.attn-warn { border-left: 4px solid var(--wait); } .card.attn-info { border-left: 4px solid var(--info); }
+  .card p { margin: 6px 0; }
+  .actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .avatar { width: 30px; height: 30px; border-radius: 50%; color: #fff; font-weight: 600; display: flex; align-items: center; justify-content: center; flex: none; background: var(--accent); }
+
+  /* main window: sidebar + content */
+  .app { display: grid; grid-template-columns: 220px 1fr; height: 100vh; }
+  .side { background: var(--side); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 14px 8px 10px; overflow: hidden; }
+  .side .brand { display: flex; align-items: center; gap: 8px; padding: 2px 8px 12px; font-weight: 650; font-size: 15px; }
+  .side .brand img { width: 26px; height: 26px; }
+  .side nav { overflow-y: auto; flex: 1; }
+  .side h4 { margin: 16px 8px 4px; font-size: 11px; text-transform: uppercase; color: var(--muted); letter-spacing: .05em; font-weight: 600; }
+  .nav { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border-radius: 6px; border: 0; background: none; text-align: left; cursor: pointer; font-size: 13.5px; }
+  .nav:hover { background: rgba(127,127,127,.12); }
+  .nav.on { background: var(--sideSel); font-weight: 550; }
+  .nav .ico { width: 18px; text-align: center; flex: none; opacity: .8; }
+  .nav .count { margin-left: auto; font-size: 11px; color: var(--muted); }
+  .nav .count.bad { color: var(--bad); font-weight: 700; }
+  .nav.dim { color: var(--muted); }
+  .account { border-top: 1px solid var(--line); padding: 10px 6px 0; margin-top: 6px; display: flex; gap: 8px; align-items: center; }
+  .content { overflow-y: auto; padding: 24px 28px 40px; }
+  .content > section { max-width: 920px; }
+
+  /* tables */
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  td, th { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  tr:last-child td { border-bottom: 0; }
+  th { font-size: 12px; color: var(--muted); font-weight: 500; }
+  table.card { padding: 0; border-collapse: separate; border-spacing: 0; }
+  table.card td:first-child, table.card th:first-child { padding-left: 14px; }
+  tr.click { cursor: pointer; } tr.click:hover td { background: rgba(127,127,127,.06); }
+
+  @media (max-width: 780px) {
+    .app { grid-template-columns: 180px 1fr; }
+    .content { padding: 20px 18px 32px; }
+    .wide-only { display: none; }
+  }
+  /* setup (login, pick): centered dialog over the whole window */
+  .setup { height: 100vh; overflow-y: auto; padding: 36px 24px; }
+  .dialog { max-width: 560px; margin: 0 auto; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 30px rgba(0,0,0,.08); padding: 26px 30px; }
+  .dialog.wide { max-width: 820px; }
+  .steps { display: flex; gap: 6px; margin-bottom: 20px; }
+  .steps span { flex: 1; height: 4px; border-radius: 2px; background: var(--line); }
+  .steps span.done { background: var(--accent); }
+  label.field { display: block; margin: 14px 0 5px; font-weight: 550; }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .code { font: 600 28px/1 ui-monospace, Menlo, monospace; letter-spacing: .12em; background: var(--chip); border-radius: 8px; padding: 12px 18px; display: inline-block; margin: 8px 0 10px; -webkit-user-select: text; user-select: text; }
+  .group td { background: var(--bg); font-size: 12px; color: var(--muted); padding-top: 6px; padding-bottom: 6px; }
+
+  /* menu bar popover */
+  body.pop { background: transparent; }
+  .pop .panel { height: 100vh; display: flex; flex-direction: column; background: var(--bg); padding: 12px; }
+  .pop .list { flex: 1; overflow-y: auto; margin: 0 -4px; }
+  .pop .item { display: flex; gap: 9px; align-items: center; padding: 7px 6px; border-radius: 6px; cursor: default; }
+  .pop .item:hover { background: rgba(127,127,127,.10); }
+  .pop hr { border: 0; border-top: 1px solid var(--line); margin: 8px 0; width: 100%; }
+  .pop .msg { font-size: 12px; color: var(--muted); margin: -3px 0 4px 24px; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+
+<!-- ============ menu bar popover ============ -->
+<div id="pop" class="panel hidden">
+  <div class="row"><img src="/icon.png" alt="" style="width:22px;height:22px"><b class="grow" style="font-size:15px">Synchronik</b><span class="muted small ellipsis" id="popWho"></span></div>
+  <div class="muted small" id="popSummary" style="margin:6px 0 0 30px"></div>
+  <hr>
+  <div class="list" id="popList"></div>
+  <hr>
+  <div class="row" style="flex-wrap:wrap;gap:6px">
+    <button class="btn primary sm" id="popPush" disabled>Jetzt senden</button>
+    <button class="btn sm" id="popPause">Pausieren</button>
+    <span class="grow"></span>
+    <button class="btn sm" id="popOpen">Synchronik öffnen</button>
+  </div>
+  <div class="err" id="popErr"></div>
+</div>
+
+<!-- ============ setup: login, code, pick ============ -->
+<div id="setup" class="setup hidden">
+  <section id="v-login" class="dialog hidden">
+    <div class="steps"><span class="done"></span><span></span><span></span></div>
+    <h1>Willkommen bei Synchronik</h1>
+    <p class="sub">Deine Dateien, sicher abgelegt und mit Versionsgeschichte – auf dem GitLab deiner Organisation.</p>
+    <label class="field" for="url">GitLab deiner Organisation</label>
+    <input type="text" id="url" spellcheck="false">
+    <label class="field" for="clientId">Kennung der Anwendung</label>
+    <input type="text" id="clientId" spellcheck="false" placeholder="Application ID – bekommst du von deinem Admin">
+    <div class="hint">Die „Application ID“ der Anwendung Synchronik deiner Organisation. Später kommt sie mit einem Einladungslink.</div>
+    <div class="row" style="margin-top:22px"><button class="btn hidden" id="loginBack">Zurück</button><span class="grow"></span><button class="btn primary" id="loginBtn">Im Browser anmelden</button></div>
+    <div class="err" id="loginErr"></div>
+  </section>
+
+  <section id="v-code" class="dialog hidden">
+    <div class="steps"><span class="done"></span><span class="done"></span><span></span></div>
+    <h1>Bitte im Browser bestätigen</h1>
+    <p class="sub">Dein Browser hat GitLab geöffnet. Prüfe, dass dort <b>du</b> angemeldet bist, und klicke „Erlauben“.</p>
+    <div class="code" id="code">…</div>
+    <p class="muted" style="font-size:13px">Steht im Browser derselbe Code? Dann ist alles richtig.<br><span id="left"></span></p>
+    <div class="row" style="margin-top:14px;flex-wrap:wrap"><button class="btn" id="copyLink">Adresse kopieren</button><span class="grow"></span><button class="btn" id="cancelLogin">Abbrechen</button></div>
+  </section>
+
+  <section id="v-pick" class="dialog wide hidden">
+    <div class="steps"><span class="done"></span><span class="done"></span><span class="done"></span></div>
+    <h1>Welche Ordner möchtest du auf diesem Rechner haben?</h1>
+    <p class="sub" id="pickWho"></p>
+    <div class="row" style="margin-bottom:10px;flex-wrap:wrap">
+      <span class="muted">Ablage:</span><b class="ellipsis grow" id="base"></b><button class="btn sm" id="chooseBase">Ändern…</button>
+    </div>
+    <div class="card" style="padding:0;overflow:hidden"><table id="pickTable"></table></div>
+    <p class="muted small">Ältere Fassungen bleiben auf dem Server und werden nur bei Bedarf geladen.</p>
+    <div class="row" style="margin-top:14px"><button class="btn" id="pickLater">Später</button><span class="grow"></span><button class="btn primary" id="addBtn" disabled>Einrichten</button></div>
+    <div class="err" id="pickErr"></div>
+  </section>
+</div>
+
+<!-- ============ main window ============ -->
+<div id="app" class="app hidden">
+  <aside class="side">
+    <div class="brand"><img src="/icon.png" alt="">Synchronik</div>
+    <nav>
+      <button class="nav" data-page="overview"><span class="ico">⌂</span>Übersicht<span class="count" id="navAttn"></span></button>
+      <button class="nav dim" data-page="soon-activity"><span class="ico">◷</span>Aktivität<span class="count"><span class="badge soon">bald</span></span></button>
+      <button class="nav dim" data-page="soon-history"><span class="ico">⑂</span>Verlauf<span class="count"><span class="badge soon">bald</span></span></button>
+      <button class="nav dim" data-page="soon-files"><span class="ico">▤</span>Versionen<span class="count"><span class="badge soon">bald</span></span></button>
+      <button class="nav dim" data-page="soon-settings"><span class="ico">⚙︎</span>Einstellungen<span class="count"><span class="badge soon">bald</span></span></button>
+      <h4>Ordner</h4>
+      <div id="navFolders"></div>
+      <button class="nav dim" id="navAdd"><span class="ico">＋</span>Ordner hinzufügen</button>
+    </nav>
+    <div class="account">
+      <div class="avatar" id="accAvatar">?</div>
+      <div class="grow">
+        <div class="ellipsis" id="accName" style="font-weight:550"></div>
+        <div class="muted small wrap"><span id="accHost"></span> · <button class="link small" id="logoutBtn">Abmelden</button></div>
+      </div>
+    </div>
+  </aside>
+
+  <main class="content" id="content">
+    <!-- overview -->
+    <section id="p-overview" class="hidden">
+      <h2>Übersicht</h2>
+      <p class="sub" id="ovSub"></p>
+      <div id="ovAttn"></div>
+      <table class="card" id="ovTable"></table>
+      <div class="row" style="gap:6px;flex-wrap:wrap">
+        <button class="btn primary" id="ovPush" disabled>Jetzt senden</button>
+        <button class="btn" id="ovPause">Alle pausieren</button>
+      </div>
+      <div class="err" id="ovErr"></div>
+    </section>
+
+    <!-- one folder -->
+    <section id="p-folder" class="hidden">
+      <div class="row" style="align-items:flex-start;flex-wrap:wrap">
+        <div class="grow">
+          <h2 class="ellipsis" id="fName"></h2>
+          <div class="muted small ellipsis" id="fPath"></div>
+        </div>
+        <button class="btn" id="fFinder">Im Finder zeigen</button>
+      </div>
+      <div class="card" style="margin-top:16px">
+        <div class="row"><span class="dot" id="fDot"></span><b id="fState" class="grow"></b><span class="muted small" id="fTime"></span></div>
+        <div class="actions">
+          <button class="btn sm" id="fSync">Jetzt abgleichen</button>
+          <button class="btn sm primary" id="fPush" disabled>Jetzt senden</button>
+          <button class="btn sm" id="fPause">Pausieren</button>
+        </div>
+        <div class="err" id="fErr"></div>
+      </div>
+      <div id="fAttn"></div>
+      <h3>Noch nicht auf dem Server</h3>
+      <div id="fPending"></div>
+      <h3>Ordner</h3>
+      <div class="card">
+        <div class="row" style="flex-wrap:wrap"><span class="grow">Diesen Ordner nicht mehr synchronisieren. Der Ordner und seine Dateien bleiben auf diesem Rechner.</span>
+          <button class="btn sm danger" id="fRemove">Entfernen…</button></div>
+        <div class="row hidden" id="fRemoveAsk" style="margin-top:10px;flex-wrap:wrap"><b class="grow">Wirklich nicht mehr synchronisieren?</b>
+          <button class="btn sm" id="fRemoveNo">Abbrechen</button><button class="btn sm danger" id="fRemoveYes">Ja, entfernen</button></div>
+      </div>
+    </section>
+
+    <!-- coming soon -->
+    <section id="p-soon" class="hidden">
+      <h2 id="soonTitle"></h2>
+      <p class="sub">Kommt in einem der nächsten Schritte.</p>
+      <div class="card"><p id="soonText" style="margin:0"></p></div>
+    </section>
+  </main>
+</div>
+
+<div id="fatal" class="err" style="display:none;padding:16px"></div>
+<script>
+  // Shows script errors instead of an empty window.
+  const fatal = t => { const f = document.getElementById("fatal"); f.style.display = "block"; f.textContent += t + "\n"; };
+  addEventListener("error", e => fatal("Fehler: " + (e.message || e.target && e.target.src)), true);
+  addEventListener("unhandledrejection", e => fatal("Fehler: " + (e.reason && e.reason.message || e.reason)));
+  setTimeout(() => { if (!document.body.dataset.ready) fatal("Die Oberfläche konnte nicht starten."); }, 5000);
+</script>
+<script type="module">
+import { Call, Events } from "/wails/runtime.js";
+const call = (m, ...a) => Call.ByName("main.Synk." + m, ...a);
+const $ = id => document.getElementById(id);
+const isMain = new URLSearchParams(location.search).get("view") === "main";
+const errText = e => String(e && e.message || e).replace(/^synk: /, "");
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const base = p => p.split(/[\\/]/).pop();
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+// ---------- words ----------
+const words = {
+  synced: "synchron", pending: "wartet", busy: "arbeitet", conflict: "Konflikt",
+  problem: "braucht dich", error: "Fehler", offline: "offline", paused: "pausiert",
+  history_rewritten: "angehalten", unknown: "noch nicht abgeglichen", locked: "arbeitet",
+};
+const pendingWords = { waiting: "wartet auf die Karenzzeit", ready: "geht mit dem nächsten Abgleich raus", unpushed: "gesichert, noch nicht gesendet", held: "Löschung zurückgehalten", blocked: "kann nicht gesendet werden" };
+
+// Messages: severity (bad | warn | info | quiet), title and explanation. Unknown codes are shown as they are.
+function describe(m) {
+  const d = m.detail, p = m.path;
+  switch (m.code) {
+    case "conflict_copy_open": return { sev: "bad", title: `Konflikt bei ${base(d || p)}`, text: `Die Datei wurde gleichzeitig hier und anderswo geändert. Die andere Fassung hat den Namen behalten, die zweite liegt daneben als „${base(p)}“. Vergleiche beide, übernimm, was du brauchst, und lösche dann die Kopie.`, open: p };
+    case "conflict_copy_created": return { sev: "bad", title: `Konfliktkopie angelegt: ${base(d || p)}`, text: `Beide Fassungen sind erhalten.`, open: d };
+    case "deletions_held": return { sev: "warn", title: `${plural(+d || 0, "Löschung", "Löschungen")} zurückgehalten`, text: `So viele Löschungen auf einmal sind oft ein Versehen, z. B. ein verschobener Ordner. Sie gehen erst raus, wenn du bestätigst.`, deletions: true };
+    case "read_only_local_changes": return { sev: "warn", title: `${plural(+d || 0, "Änderung", "Änderungen")} in einem Nur-Lese-Ordner`, text: `Du darfst in diesem Ordner nur lesen. Lokale Änderungen werden nicht gesendet; speichere eigene Fassungen besser woanders.` };
+    case "read_only_local_commits": return { sev: "warn", title: `Lokale Sicherungen in einem Nur-Lese-Ordner`, text: `Hier wurden Änderungen gesichert, die nicht gesendet werden dürfen.` };
+    case "auth_failed": return { sev: "bad", title: `Anmeldung abgelaufen`, text: `GitLab nimmt die Anmeldung nicht mehr an. Bitte melde dich neu an.`, relogin: true };
+    case "push_denied": return { sev: "bad", title: `Keine Schreibrechte`, text: `GitLab lässt dich in diesem Ordner nichts ändern. Frag die Person, die das Repo verwaltet.` };
+    case "server_unreachable": return { sev: "quiet", title: `Server nicht erreichbar`, text: `Kein Netz oder GitLab ist nicht erreichbar. Synchronik versucht es weiter.` };
+    case "waiting_for_quiet_time": return { sev: "quiet", title: `${plural(+d || 0, "Änderung wartet", "Änderungen warten")} auf die Karenzzeit` };
+    case "paused_by_user": return { sev: "quiet", title: `Pausiert` };
+    case "git_lfs_missing": return { sev: "bad", title: `Git LFS fehlt`, text: `Ohne Git LFS kann Synchronik große Dateien nicht laden. Bitte Git LFS installieren.` };
+    case "folder_missing": return { sev: "bad", title: `Ordner nicht gefunden`, text: `Der Ordner wurde verschoben oder gelöscht. Synchronik rührt nichts an.` };
+    case "history_rewritten": return { sev: "bad", title: `Verlauf auf dem Server umgeschrieben`, text: `Auf dem Server wurde der Verlauf verändert. Synchronik hält zur Sicherheit an. Bitte wende dich an den Admin.` };
+    case "invalid_filename": return { sev: "warn", title: `Ungültiger Dateiname: ${base(p)}`, text: `Dieser Name ist nicht auf allen Systemen erlaubt. Bitte umbenennen.`, open: p };
+    case "file_too_large": return { sev: "warn", title: `Datei zu groß: ${base(p)}`, text: d ? `Größe ${d}.` : "", open: p };
+    case "update_deferred": return { sev: "quiet", title: `Neue Fassung wartet: ${base(p)}`, text: `Die Datei ist gerade geöffnet; sie wird aktualisiert, sobald du sie schließt.` };
+    case "case_collision": return { sev: "warn", title: `Namen unterscheiden sich nur in Groß-/Kleinschreibung`, text: d };
+    case "modified_file_kept": return { sev: "info", title: `Gelöschte Datei behalten: ${base(p)}`, text: `Sie wurde anderswo gelöscht, hier aber geändert. Deine Fassung bleibt erhalten.` };
+    case "foreign_git_operation": case "locked": return { sev: "quiet", title: `Anderes Programm arbeitet im Ordner` };
+    default: return { sev: "warn", title: m.code.replace(/_/g, " "), text: [p, d].filter(Boolean).join(" – ") };
+  }
+}
+
+function ago(t) {
+  const d = new Date(t); if (!t || isNaN(d) || d.getFullYear() < 2000) return "";
+  const s = Math.round((Date.now() - d) / 1000);
+  if (s < 10) return "gerade eben";
+  if (s < 60) return `vor ${s} Sek.`;
+  if (s < 3600) return `vor ${Math.round(s / 60)} Min.`;
+  if (s < 86400) return `vor ${Math.round(s / 3600)} Std.`;
+  return d.toLocaleDateString("de-DE");
+}
+function until(t) {
+  const s = Math.round((new Date(t) - Date.now()) / 1000);
+  if (isNaN(s)) return "";
+  if (s <= 0) return "gleich";
+  return `in ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+// ---------- state ----------
+let st = { accounts: [], repos: [] }, pend = [];
+let mode = "app";          // main window: app | login | code | pick
+let page = "overview", folder = "";
+let defaults = null, loginLink = "", baseFolder = "", lastRender = "", pickSkipped = false;
+document.body.dataset.ready = "1";
+
+function short(dir) { return defaults && defaults.home && dir.startsWith(defaults.home + "/") ? "~" + dir.slice(defaults.home.length) : dir; }
+const account = () => (st.accounts || [])[0];
+const pendingOf = repo => pend.filter(f => f.repo === repo);
+const sendable = f => ["waiting", "ready", "unpushed"].includes(f.state);
+
+async function load() {
+  defaults = defaults || await call("Defaults");
+  st = await call("Status");
+  try { pend = (await call("Pending")) || []; } catch { pend = []; }
+}
+
+async function tick() {
+  try { await load(); } catch (e) { if (isMain) { $("ovErr").textContent = errText(e); } else { $("popErr").textContent = errText(e); } return; }
+  if (!isMain) return renderPop();
+  if (mode === "app") {
+    if (!account() && !st.repos.length) return startLogin();
+    if (account() && !st.repos.length && !pickSkipped) return startPick();
+    renderApp();
+  }
+}
+
+// ---------- menu bar popover ----------
+function renderPop() {
+  document.body.classList.add("pop");
+  $("pop").classList.remove("hidden");
+  const a = account();
+  $("popWho").textContent = a ? `${a.name || a.username} · ${new URL(a.url).host}` : "";
+  const list = $("popList");
+  if (!a && !st.repos.length) {
+    $("popSummary").textContent = "";
+    list.innerHTML = `<div style="padding:16px 8px"><p style="margin:0 0 10px">Synchronik ist noch nicht eingerichtet.</p><button class="btn primary" id="popSetup">Einrichten…</button></div>`;
+    $("popSetup").onclick = () => call("ShowMain");
+  } else {
+    const attn = st.repos.reduce((n, r) => n + (r.messages || []).filter(m => ["bad", "warn"].includes(describe(m).sev)).length, 0);
+    $("popSummary").textContent = attn ? `${plural(attn, "Sache braucht", "Sachen brauchen")} dich` : st.repos.every(r => r.status === "synced") ? "Alles synchron" : st.watching ? "Synchronisation läuft" : "Synchronisation startet …";
+    list.innerHTML = "";
+    for (const r of st.repos) {
+      const el = document.createElement("div");
+      const n = pendingOf(r.repo).filter(sendable).length;
+      el.innerHTML = `<div class="item" title="Doppelklick: im Finder zeigen"><span class="dot st-${r.status}"></span><span class="grow ellipsis">${esc(base(r.repo))}</span><span class="muted small">${r.status === "pending" && n ? plural(n, "Datei wartet", "Dateien warten") : esc(words[r.status] || r.status)}</span></div>`;
+      for (const m of r.messages || []) {
+        const d = describe(m);
+        if (d.sev === "bad" || d.sev === "warn") el.insertAdjacentHTML("beforeend", `<div class="msg">${esc(d.title)}</div>`);
+      }
+      el.firstChild.ondblclick = () => call("OpenFolder", r.repo);
+      list.appendChild(el);
+    }
+  }
+  const n = pend.filter(sendable).length;
+  $("popPush").disabled = !n;
+  $("popPush").textContent = n ? `Jetzt senden (${n})` : "Jetzt senden";
+  const paused = st.repos.length && st.repos.every(r => r.status === "paused");
+  $("popPause").textContent = paused ? "Fortsetzen" : "Pausieren";
+  $("popPause").disabled = !st.repos.length;
+  $("popErr").textContent = "";
+}
+$("popPush").onclick = async e => { e.target.disabled = true; e.target.textContent = "Sende …"; try { await call("PushNow"); } catch (x) { $("popErr").textContent = errText(x); } tick(); };
+$("popPause").onclick = async () => { const p = st.repos.every(r => r.status === "paused"); await call("SetPaused", !p); tick(); };
+$("popOpen").onclick = () => call("ShowMain");
+
+// ---------- main window ----------
+function showMode(m) {
+  mode = m;
+  $("app").classList.toggle("hidden", m !== "app");
+  $("setup").classList.toggle("hidden", m === "app");
+  for (const v of ["login", "code", "pick"]) $("v-" + v).classList.toggle("hidden", m !== v);
+}
+
+function go(p, f = "") { page = p; folder = f; lastRender = ""; renderApp(); $("content").scrollTop = 0; }
+document.querySelectorAll(".nav[data-page]").forEach(b => b.onclick = () => go(b.dataset.page));
+$("navAdd").onclick = () => startPick();
+
+function renderApp() {
+  showMode("app");
+  const key = JSON.stringify([st, pend, page, folder, Math.floor(Date.now() / 10000)]);
+  if (key === lastRender) return;
+  lastRender = key;
+
+  // sidebar
+  document.querySelectorAll(".nav[data-page]").forEach(b => b.classList.toggle("on", b.dataset.page === page));
+  const attnAll = st.repos.flatMap(r => (r.messages || []).map(describe)).filter(d => d.sev === "bad" || d.sev === "warn").length;
+  $("navAttn").textContent = attnAll ? "!" + attnAll : "";
+  $("navAttn").className = "count" + (attnAll ? " bad" : "");
+  const nf = $("navFolders");
+  nf.innerHTML = "";
+  for (const r of st.repos) {
+    const b = document.createElement("button");
+    b.className = "nav" + (page === "folder" && folder === r.repo ? " on" : "");
+    const n = pendingOf(r.repo).filter(sendable).length;
+    const bad = (r.messages || []).some(m => describe(m).sev === "bad");
+    b.innerHTML = `<span class="ico"><span class="dot st-${r.status}"></span></span><span class="ellipsis">${esc(base(r.repo))}</span><span class="count ${bad ? "bad" : ""}">${bad ? "!" : n || ""}</span>`;
+    b.title = r.repo;
+    b.onclick = () => go("folder", r.repo);
+    nf.appendChild(b);
+  }
+  const a = account();
+  $("accAvatar").textContent = a ? (a.name || a.username || "?").trim()[0].toUpperCase() : "?";
+  $("accName").textContent = a ? (a.name || a.username) : "Nicht angemeldet";
+  $("accHost").textContent = a ? new URL(a.url).host : "";
+  $("logoutBtn").textContent = a ? "Abmelden" : "Anmelden";
+
+  for (const s of ["overview", "folder", "soon"]) $("p-" + s).classList.toggle("hidden", !(page === s || (s === "soon" && page.startsWith("soon-"))));
+  if (page === "overview") renderOverview();
+  else if (page === "folder") renderFolder();
+  else renderSoon();
+}
+
+function attnCard(r, m, withFolder) {
+  const d = describe(m);
+  const el = document.createElement("div");
+  el.className = `card attn-${d.sev === "bad" ? "bad" : d.sev === "warn" ? "warn" : "info"}`;
+  el.innerHTML = `<div class="row"><b class="grow wrap">${withFolder ? esc(base(r.repo)) + ": " : ""}${esc(d.title)}</b>${d.sev === "bad" ? '<span class="badge err">braucht dich</span>' : d.sev === "warn" ? '<span class="badge warn">bitte ansehen</span>' : ""}</div>${d.text ? `<p class="wrap">${esc(d.text)}</p>` : ""}<div class="actions"></div><div class="err"></div>`;
+  const act = el.querySelector(".actions"), err = el.querySelector(".err");
+  const btn = (label, fn, cls = "") => { const b = document.createElement("button"); b.className = "btn sm " + cls; b.textContent = label; b.onclick = async () => { b.disabled = true; try { await fn(); err.textContent = ""; } catch (x) { err.textContent = errText(x); } b.disabled = false; lastRender = ""; tick(); }; act.appendChild(b); };
+  if (d.open) btn("Im Finder zeigen", () => call("OpenFolder", (r.repo + "/" + d.open).replace(/\/[^/]*$/, "")));
+  if (d.deletions) { btn("Löschen bestätigen", () => call("Deletions", r.repo, "confirm")); btn("Dateien wiederherstellen", () => call("Deletions", r.repo, "revert")); }
+  if (d.relogin) btn("Neu anmelden", async () => startLogin(), "primary");
+  if (!act.children.length) act.remove();
+  return el;
+}
+
+function renderOverview() {
+  const a = account();
+  const n = pend.filter(sendable).length;
+  const synced = st.repos.filter(r => r.status === "synced").length;
+  $("ovSub").textContent = [
+    st.watching ? "Synchronisation läuft" : "Synchronisation startet …",
+    `${synced} von ${plural(st.repos.length, "Ordner", "Ordnern")} synchron`,
+    a ? `angemeldet bei ${new URL(a.url).host}` : "",
+  ].filter(Boolean).join(" · ");
+
+  const box = $("ovAttn");
+  box.innerHTML = "";
+  for (const r of st.repos) for (const m of r.messages || []) if (["bad", "warn"].includes(describe(m).sev)) box.appendChild(attnCard(r, m, true));
+
+  const t = $("ovTable");
+  t.innerHTML = `<tr><th style="width:36%">Ordner</th><th style="width:28%">Zustand</th><th>Nicht gesendet</th><th class="wide-only" style="width:110px"></th></tr>`;
+  for (const r of st.repos) {
+    const p = pendingOf(r.repo), s = p.filter(sendable);
+    const tr = document.createElement("tr");
+    tr.className = "click";
+    tr.innerHTML = `<td><b class="ellipsis" style="display:block">${esc(base(r.repo))}</b><div class="muted small ellipsis">${esc(short(r.repo))}</div></td>
+      <td><div class="row"><span class="dot st-${r.status}"></span><span class="ellipsis">${esc(words[r.status] || r.status)}</span></div><div class="muted small">${esc(ago(r.time))}</div></td>
+      <td class="ellipsis">${s.length ? plural(s.length, "Datei", "Dateien") : '<span class="muted">–</span>'}</td>
+      <td class="wide-only" style="text-align:right"><button class="btn sm">Im Finder</button></td>`;
+    tr.onclick = () => go("folder", r.repo);
+    tr.querySelector("button").onclick = e => { e.stopPropagation(); call("OpenFolder", r.repo); };
+    t.appendChild(tr);
+  }
+  if (!st.repos.length) t.innerHTML = `<tr><td class="muted" style="padding:16px">Noch keine Ordner. <button class="link" id="ovAdd">Ordner hinzufügen</button></td></tr>`;
+  if ($("ovAdd")) $("ovAdd").onclick = () => startPick();
+  $("ovPush").disabled = !n;
+  $("ovPush").textContent = n ? `Jetzt senden (${n})` : "Jetzt senden";
+  const paused = st.repos.length && st.repos.every(r => r.status === "paused");
+  $("ovPause").textContent = paused ? "Alle fortsetzen" : "Alle pausieren";
+}
+$("ovPush").onclick = async e => { e.target.disabled = true; e.target.textContent = "Sende …"; try { await call("PushNow"); $("ovErr").textContent = ""; } catch (x) { $("ovErr").textContent = errText(x); } tick(); };
+$("ovPause").onclick = async () => { const p = st.repos.every(r => r.status === "paused"); try { await call("SetPaused", !p); } catch (x) { $("ovErr").textContent = errText(x); } tick(); };
+
+function renderFolder() {
+  const r = st.repos.find(x => x.repo === folder);
+  if (!r) return go("overview");
+  $("fName").textContent = base(r.repo);
+  $("fPath").textContent = short(r.repo);
+  $("fPath").title = r.repo;
+  $("fDot").className = `dot st-${r.status}`;
+  $("fState").textContent = words[r.status] || r.status;
+  $("fTime").textContent = r.time ? `zuletzt abgeglichen ${ago(r.time)}` : "";
+  const p = pendingOf(r.repo), s = p.filter(sendable);
+  $("fPush").disabled = !s.length;
+  $("fPush").textContent = s.length ? `Jetzt senden (${s.length})` : "Jetzt senden";
+  $("fPause").textContent = r.status === "paused" ? "Fortsetzen" : "Pausieren";
+
+  const box = $("fAttn");
+  box.innerHTML = "";
+  for (const m of r.messages || []) if (describe(m).sev !== "quiet" || m.code === "server_unreachable") box.appendChild(attnCard(r, m, false));
+
+  const pe = $("fPending");
+  if (!p.length) pe.innerHTML = `<p class="muted" style="margin:0">Alles ist auf dem Server.</p>`;
+  else {
+    pe.innerHTML = `<table class="card"><tr><th>Datei</th><th style="width:42%">Stand</th></tr>${p.map(f =>
+      `<tr><td class="ellipsis" title="${esc(f.path)}">${esc(f.path)}</td><td class="muted small">${esc(pendingWords[f.state] || f.state)}${f.state === "waiting" && f.ready_at ? " · " + until(f.ready_at) : ""}</td></tr>`).join("")}</table>`;
+  }
+}
+const folderAction = (fn, label) => async e => {
+  const b = e.target, old = b.textContent;
+  b.disabled = true; b.textContent = label;
+  try { await fn(); $("fErr").textContent = ""; } catch (x) { $("fErr").textContent = errText(x); }
+  b.textContent = old; b.disabled = false; lastRender = ""; tick();
+};
+$("fFinder").onclick = () => call("OpenFolder", folder);
+$("fSync").onclick = folderAction(() => call("SyncFolder", folder), "Gleiche ab …");
+$("fPush").onclick = folderAction(() => call("PushFolder", folder), "Sende …");
+$("fPause").onclick = folderAction(() => call("SetFolderPaused", folder, st.repos.find(x => x.repo === folder)?.status !== "paused"), "…");
+$("fRemove").onclick = () => $("fRemoveAsk").classList.remove("hidden");
+$("fRemoveNo").onclick = () => $("fRemoveAsk").classList.add("hidden");
+$("fRemoveYes").onclick = async () => {
+  try { await call("RemoveFolder", folder); $("fRemoveAsk").classList.add("hidden"); go("overview"); tick(); }
+  catch (x) { $("fErr").textContent = errText(x); }
+};
+
+const soon = {
+  "soon-activity": ["Aktivität", "Was sich getan hat, in Alltagssprache: wer wann welche Dateien geändert hat, filterbar nach Ordner und Person, durchsuchbar nach Dateinamen."],
+  "soon-history": ["Verlauf", "Die Geschichte jedes Ordners als senkrechte Zeitleiste – mit Zweigen und Kapiteln, die du öffnen und schließen kannst."],
+  "soon-files": ["Versionen", "Frühere Fassungen von Dateien ansehen und wiederherstellen – über einen Verzeichnisbaum oder einen Zeitschieber wie bei Time Machine."],
+  "soon-settings": ["Einstellungen", "Karenzzeit, Abrufintervall und mehr – für alle Ordner oder für einzelne."],
+};
+function renderSoon() { const [t, x] = soon[page]; $("soonTitle").textContent = t; $("soonText").textContent = x; }
+
+// ---------- login ----------
+async function startLogin() {
+  defaults = defaults || await call("Defaults");
+  showMode("login");
+  $("url").value = $("url").value || defaults.url;
+  const remembered = st.oauth_apps ? st.oauth_apps[$("url").value] : "";
+  $("clientId").value = $("clientId").value || defaults.client_id || remembered || "";
+  $("loginBack").classList.toggle("hidden", !st.repos.length);
+}
+$("loginBack").onclick = () => { showMode("app"); lastRender = ""; tick(); };
+$("logoutBtn").onclick = async () => {
+  const a = account();
+  if (!a) return startLogin();
+  try { await call("Logout", a.url); } catch (x) { $("ovErr").textContent = errText(x); }
+  await tick();
+  if (!account()) startLogin();
+};
+$("loginBtn").onclick = async () => {
+  $("loginErr").textContent = "";
+  $("code").textContent = "…"; $("left").textContent = "";
+  showMode("code");
+  const ev = await call("Login", $("url").value, $("clientId").value);
+  if (ev.event === "logged_in") { await load(); return st.repos.length ? (showMode("app"), lastRender = "", tick()) : startPick(); }
+  showMode("login");
+  if (ev.code !== "cancelled") $("loginErr").textContent = ev.message || ev.code;
+};
+Events.On("login:code", e => {
+  const ev = Array.isArray(e.data) ? e.data[0] : e.data;
+  $("code").textContent = ev.user_code;
+  loginLink = ev.verification_uri_complete;
+  if (ev.expires_at) {
+    const end = new Date(ev.expires_at);
+    const t = () => { const s = Math.max(0, Math.round((end - Date.now()) / 1000)); $("left").textContent = `Der Code gilt noch ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} Minuten.`; if (mode === "code" && s > 0) setTimeout(t, 1000); };
+    t();
+  }
+});
+$("cancelLogin").onclick = () => call("CancelLogin");
+$("copyLink").onclick = () => navigator.clipboard && navigator.clipboard.writeText(loginLink);
+
+// ---------- choose repositories ----------
+async function startPick() {
+  showMode("pick");
+  defaults = defaults || await call("Defaults");
+  baseFolder = baseFolder || defaults.folder;
+  $("base").textContent = short(baseFolder);
+  $("base").title = baseFolder;
+  $("pickErr").textContent = "";
+  const t = $("pickTable");
+  t.innerHTML = `<tr><td class="muted" style="padding:16px">Lade Repos …</td></tr>`;
+  let accounts;
+  try { accounts = await call("Repos"); } catch (e) { t.innerHTML = ""; $("pickErr").textContent = errText(e); return; }
+  const a = accounts[0];
+  $("pickWho").textContent = a ? `Angemeldet als ${a.username} bei ${new URL(a.url).host}` : "";
+  if (a && a.error) { t.innerHTML = ""; $("pickErr").textContent = a.error; return; }
+  const repos = a ? a.repos : [];
+  if (!repos.length) { t.innerHTML = `<tr><td class="muted" style="padding:16px">Du bist noch in keinem Repo Mitglied. Bitte lass dich einladen.</td></tr>`; return updAdd(); }
+  t.innerHTML = `<tr><th style="width:40px"></th><th style="width:36%">Repo</th><th style="width:120px">Zugriff</th><th>Lokaler Ordner</th></tr>`;
+  // grouped by GitLab group ("work-with-ease / synk-test")
+  const groups = {};
+  for (const r of repos) { const g = r.path.includes("/") ? r.path.slice(0, r.path.lastIndexOf("/")) : ""; (groups[g] = groups[g] || []).push(r); }
+  for (const [g, rs] of Object.entries(groups)) {
+    if (Object.keys(groups).length > 1 || g) t.insertAdjacentHTML("beforeend", `<tr class="group"><td colspan="4">${esc(g || "Persönlich")}</td></tr>`);
+    for (const r of rs) {
+      const tr = document.createElement("tr");
+      const done = r.folders && r.folders.length;
+      tr.innerHTML = `<td style="text-align:center"><input type="checkbox" ${done ? "checked disabled" : ""}></td>
+        <td><b class="ellipsis" style="display:block" title="${esc(r.path)}">${esc(r.name.split(" / ").pop())}</b></td>
+        <td><span class="badge ${r.read_only ? "ro" : ""}" title="${esc(r.role)}">${r.read_only ? "Nur lesen" : "Bearbeiten"}</span></td>
+        <td class="ellipsis muted small path"></td>`;
+      tr.dataset.path = r.path;
+      showPath(tr, done ? r.folders[0] : "", done ? " (schon eingerichtet)" : "");
+      const cb = tr.querySelector("input");
+      cb.onchange = async () => { if (!done) showPath(tr, cb.checked ? baseFolder + "/" + await call("FolderName", r.path) : ""); updAdd(); };
+      t.appendChild(tr);
+    }
+  }
+  updAdd();
+}
+function showPath(tr, dir, note = "") {
+  const p = tr.querySelector(".path");
+  tr.dataset.dir = dir;
+  p.textContent = dir ? short(dir) + note : "–";
+  p.title = dir;
+}
+function picked() { return [...document.querySelectorAll("#pickTable tr")].filter(tr => { const cb = tr.querySelector("input"); return cb && cb.checked && !cb.disabled; }); }
+function updAdd() { const n = picked().length; $("addBtn").disabled = !n; $("addBtn").textContent = n ? `${plural(n, "Ordner", "Ordner")} einrichten` : "Einrichten"; }
+$("chooseBase").onclick = async () => {
+  const d = await call("ChooseFolder", baseFolder).catch(() => "");
+  if (!d) return;
+  baseFolder = d; $("base").textContent = short(d); $("base").title = d;
+  for (const tr of picked()) showPath(tr, d + "/" + await call("FolderName", tr.dataset.path));
+};
+$("addBtn").onclick = async () => {
+  $("addBtn").disabled = true; $("pickErr").textContent = "";
+  for (const tr of picked()) {
+    const p = tr.querySelector(".path"), dir = tr.dataset.dir;
+    p.textContent = "wird eingerichtet …";
+    try { await call("Add", tr.dataset.path, dir); showPath(tr, dir, " ✓"); tr.querySelector("input").disabled = true; }
+    catch (e) { showPath(tr, dir); $("pickErr").textContent += `${tr.dataset.path}: ${errText(e)}\n`; }
+  }
+  if (!$("pickErr").textContent) { showMode("app"); go("overview"); tick(); } else updAdd();
+};
+$("pickLater").onclick = () => { pickSkipped = true; showMode("app"); lastRender = ""; tick(); };
+
+// ---------- start ----------
+// The address may name a screen (for tests and later links): #pick, #login, #folder=<path>, #soon-history
+const hash = decodeURIComponent(location.hash.slice(1));
+if (isMain) { showMode("app"); go("overview"); }
+if (isMain && hash === "pick") startPick();
+else if (isMain && hash === "login") startLogin();
+else if (isMain && hash.startsWith("folder=")) { await load(); go("folder", hash.slice(7)); }
+else if (isMain && hash.startsWith("soon-")) go(hash);
+tick();
+setInterval(() => { if (!isMain || mode === "app") tick(); }, 3000);
+</script>
+</body>
+</html>

@@ -135,7 +135,7 @@ type Project struct {
 }
 
 // Projects lists the projects the user may at least read (role Reporter or higher),
-// most recently active first.
+// most recently active first. Projects scheduled for deletion are left out.
 func (c Client) Projects(ctx context.Context) ([]Project, error) {
 	var all []Project
 	page := "1"
@@ -146,12 +146,18 @@ func (c Client) Projects(ctx context.Context) ([]Project, error) {
 			URL          string      `json:"http_url_to_repo"`
 			LastActivity time.Time   `json:"last_activity_at"`
 			Permissions  permissions `json:"permissions"`
+			// set when the project is scheduled for deletion (GitLab deletes with a delay)
+			MarkedForDeletion string `json:"marked_for_deletion_on"`
 		}
 		next, err := c.getPage(ctx, "/projects?membership=true&min_access_level=20&archived=false&order_by=last_activity_at&per_page=100&page="+page, &batch)
 		if err != nil {
 			return nil, err
 		}
 		for _, p := range batch {
+			// GitLab also renames such projects to "<name>-deletion_scheduled-<id>".
+			if p.MarkedForDeletion != "" || strings.Contains(p.Path, "-deletion_scheduled-") {
+				continue
+			}
 			all = append(all, Project{Path: p.Path, Name: p.Name, URL: p.URL, AccessLevel: p.Permissions.level(), LastActivity: p.LastActivity})
 		}
 		page = next

@@ -1,0 +1,397 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Synchronik – GUI-Entwurf</title>
+<style>
+  :root {
+    --bg: #f5f5f7; --panel: #fff; --line: #e3e3e8; --text: #1d1d1f; --muted: #6e6e73;
+    --accent: #2f6fde; --ok: #2e9d5b; --wait: #c98a12; --bad: #d1453b; --info: #6b5bd6;
+    --radius: 10px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--text); background: #dcdde2; }
+  header.nav { position: sticky; top: 0; z-index: 10; background: #1d1d1f; color: #fff; padding: 10px 16px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  header.nav b { margin-right: 12px; }
+  header.nav button { background: #3a3a3c; color: #fff; border: 0; border-radius: 6px; padding: 5px 10px; cursor: pointer; font-size: 13px; }
+  header.nav button.on { background: var(--accent); }
+  .screen { display: none; padding: 28px; }
+  .screen.on { display: block; }
+  .note { max-width: 980px; margin: 0 auto 14px; color: #3a3a3c; font-size: 13px; background: #fffbe6; border: 1px solid #f0e2a0; border-radius: 8px; padding: 8px 12px; }
+  .window { max-width: 1080px; margin: 0 auto; background: var(--bg); border-radius: 12px; box-shadow: 0 10px 40px rgba(0,0,0,.25); overflow: hidden; }
+  .titlebar { height: 38px; background: #ececef; border-bottom: 1px solid var(--line); display: flex; align-items: center; padding: 0 12px; gap: 7px; }
+  .titlebar i { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
+  .titlebar i:nth-child(1){background:#ff5f57} .titlebar i:nth-child(2){background:#febc2e} .titlebar i:nth-child(3){background:#28c840}
+  .titlebar span { margin-left: 10px; color: var(--muted); font-size: 13px; }
+  .app { display: grid; grid-template-columns: 220px 1fr; min-height: 560px; }
+  .side { background: #ececef; border-right: 1px solid var(--line); padding: 12px 8px; }
+  .side h4 { margin: 14px 8px 6px; font-size: 11px; text-transform: uppercase; color: var(--muted); letter-spacing: .04em; }
+  .side a { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; color: var(--text); text-decoration: none; }
+  .side a.on { background: #d6d8de; }
+  .side small { margin-left: auto; color: var(--muted); }
+  .main { padding: 18px 22px; overflow: auto; }
+  h2 { margin: 0 0 4px; font-size: 20px; }
+  .sub { color: var(--muted); margin: 0 0 16px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex: none; }
+  .ok { background: var(--ok); } .wait { background: var(--wait); } .bad { background: var(--bad); } .off { background: #a1a1a6; } .info { background: var(--info); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; margin-bottom: 12px; }
+  .row { display: flex; align-items: center; gap: 10px; }
+  .grow { flex: 1; }
+  .btn { border: 1px solid var(--line); background: #fff; border-radius: 7px; padding: 5px 11px; font-size: 13px; cursor: pointer; }
+  .btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .btn.small { padding: 2px 8px; font-size: 12px; }
+  .badge { font-size: 11px; padding: 1px 7px; border-radius: 10px; background: #eef0f4; color: #3a3a3c; white-space: nowrap; }
+  .badge.ro { background: #efe9ff; color: #5a45c8; }
+  .badge.warn { background: #fff2d6; color: #8a5d00; }
+  .badge.err { background: #fde4e2; color: #a7281f; }
+  .muted { color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; }
+  td, th { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  th { font-size: 12px; color: var(--muted); font-weight: 500; }
+  input[type=text], input[type=search], select { border: 1px solid var(--line); border-radius: 7px; padding: 5px 8px; font: inherit; background: #fff; }
+  .filters { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+  .day { font-size: 12px; color: var(--muted); margin: 16px 0 6px; text-transform: uppercase; letter-spacing: .04em; }
+  .ev { display: grid; grid-template-columns: 46px 28px 1fr auto; gap: 8px; align-items: start; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .avatar { width: 26px; height: 26px; border-radius: 50%; color: #fff; font-size: 12px; display: flex; align-items: center; justify-content: center; font-weight: 600; }
+  .files { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+  .explain { margin-top: 6px; font-size: 12.5px; background: #fff6f5; border-left: 3px solid var(--bad); padding: 6px 9px; border-radius: 4px; }
+  /* menubar popover */
+  .menubar { max-width: 1080px; margin: 0 auto; height: 28px; background: rgba(255,255,255,.75); border-radius: 8px 8px 0 0; display: flex; justify-content: flex-end; align-items: center; gap: 14px; padding: 0 14px; font-size: 13px; }
+  .popover { width: 360px; margin: 8px 0 0 auto; margin-right: calc((100% - 1080px)/2 + 60px); background: rgba(250,250,252,.97); border-radius: 12px; box-shadow: 0 12px 40px rgba(0,0,0,.3); padding: 12px; }
+  @media (max-width: 1100px) { .popover { margin-right: 20px; } }
+  .popover .item { display: flex; gap: 9px; align-items: center; padding: 6px 4px; }
+  .popover hr { border: 0; border-top: 1px solid var(--line); margin: 8px 0; }
+  /* dialogs */
+  .dialog { max-width: 560px; margin: 0 auto; background: var(--panel); border-radius: 12px; box-shadow: 0 10px 40px rgba(0,0,0,.25); padding: 26px 30px; }
+  .dialog h2 { font-size: 22px; }
+  .code { font: 600 26px/1 ui-monospace, Menlo, monospace; letter-spacing: .12em; background: #f0f2f7; border-radius: 8px; padding: 12px 16px; display: inline-block; margin: 8px 0; }
+  .steps { display: flex; gap: 6px; margin-bottom: 18px; }
+  .steps span { flex: 1; height: 4px; border-radius: 2px; background: #e3e3e8; }
+  .steps span.done { background: var(--accent); }
+  label.field { display: block; margin: 12px 0 4px; font-weight: 500; }
+  /* graph */
+  svg text { font: 12px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  /* files */
+  .split { display: grid; grid-template-columns: 300px 1fr; gap: 14px; }
+  .tree div { padding: 3px 6px; border-radius: 5px; white-space: nowrap; }
+  .tree div.sel { background: #dde7fb; }
+  .tree .del { color: var(--muted); text-decoration: line-through; }
+  .slider { position: relative; height: 46px; margin: 4px 0 14px; }
+  .slider .track { position: absolute; top: 20px; left: 0; right: 0; height: 4px; background: #d6d8de; border-radius: 2px; }
+  .slider .tick { position: absolute; top: 14px; width: 2px; height: 16px; background: #9aa0aa; }
+  .slider .tick.tag { background: var(--info); height: 22px; top: 11px; }
+  .slider .knob { position: absolute; top: 12px; width: 18px; height: 18px; border-radius: 50%; background: var(--accent); border: 3px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
+  .slider .lbl { position: absolute; top: 32px; font-size: 11px; color: var(--muted); transform: translateX(-50%); white-space: nowrap; }
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 14px; }
+  .tabs span { padding: 6px 12px; border-radius: 7px 7px 0 0; cursor: default; }
+  .tabs span.on { background: var(--panel); border: 1px solid var(--line); border-bottom-color: var(--panel); margin-bottom: -1px; }
+  .set { display: grid; grid-template-columns: 220px 1fr; gap: 10px 16px; align-items: center; }
+  .set .hint { grid-column: 2; color: var(--muted); font-size: 12px; margin-top: -6px; }
+  .src { font-size: 11px; color: var(--info); margin-left: 6px; }
+</style>
+</head>
+<body>
+<header class="nav">
+  <b>Synchronik – Entwurf</b>
+  <button data-s="menu" class="on">1 Menüleiste</button>
+  <button data-s="login">2 Anmelden</button>
+  <button data-s="pick">3 Ordner wählen</button>
+  <button data-s="overview">4 Übersicht</button>
+  <button data-s="activity">5 Aktivität</button>
+  <button data-s="history">6 Verlauf</button>
+  <button data-s="files">7 Dateien &amp; Versionen</button>
+  <button data-s="settings">8 Einstellungen</button>
+</header>
+
+<!-- 1 MENÜLEISTE -->
+<section class="screen on" id="menu">
+  <p class="note">Die App lebt in der Menüleiste (Mac) bzw. im Infobereich der Taskleiste (Windows). Das Symbol zeigt den Gesamtzustand: ✓ synchron, ↑ wartet auf Versand, ! braucht dich, Wolke durchgestrichen = offline. Ein Klick öffnet diese Kurzübersicht. Das Hauptfenster braucht man selten.</p>
+  <div class="menubar"><span>🔋</span><span>Wi-Fi</span><span style="font-weight:700">◐ !</span><span>Fr 09:41</span></div>
+  <div class="popover">
+    <div class="row"><b class="grow">Synchronik</b><span class="muted" style="font-size:12px">Ralf · gitlab.com</span></div>
+    <hr>
+    <div class="item"><span class="dot ok"></span><span class="grow">Buchhaltung</span><span class="muted">synchron</span></div>
+    <div class="item"><span class="dot wait"></span><span class="grow">Kunden</span><span class="muted">2 Dateien warten</span></div>
+    <div class="item"><span class="dot bad"></span><span class="grow">Marketing</span><span class="badge err">1 Konflikt</span></div>
+    <div class="item"><span class="dot ok"></span><span class="grow">Persönlich</span><span class="muted">synchron</span></div>
+    <hr>
+    <div class="muted" style="font-size:12px;margin:2px 4px 6px">Zuletzt</div>
+    <div class="item" style="font-size:13px"><div class="avatar" style="background:#c0587e">A</div><div class="grow">Andrea: <b>Rechnung 2026-117.pdf</b><div class="muted" style="font-size:12px">Buchhaltung · vor 3 Min.</div></div></div>
+    <div class="item" style="font-size:13px"><div class="avatar" style="background:#3a8f6a">B</div><div class="grow">Balin: <b>Flyer Herbst.indd</b><div class="muted" style="font-size:12px">Marketing · vor 12 Min. · Konflikt</div></div></div>
+    <hr>
+    <div class="row" style="gap:6px;flex-wrap:wrap">
+      <button class="btn primary small">Jetzt senden (2)</button>
+      <button class="btn small">Konflikt ansehen</button>
+      <button class="btn small">Pausieren ▾</button>
+      <span class="grow"></span>
+      <button class="btn small">Öffnen…</button>
+    </div>
+  </div>
+</section>
+
+<!-- 2 ANMELDEN -->
+<section class="screen" id="login">
+  <p class="note">Erster Start. Adresse und Application ID kommen am besten aus einem Einladungslink des Admins (synchronik://setup?…) und sind dann schon ausgefüllt. Ohne Link: Adresse eintippen, ID vom Admin einfügen. Darunter rechts: derselbe Dialog, während synk auf die Bestätigung im Browser wartet (<code>synk login --json</code>).</p>
+  <div style="display:flex;gap:24px;flex-wrap:wrap;justify-content:center">
+    <div class="dialog" style="margin:0;flex:1;min-width:380px">
+      <div class="steps"><span class="done"></span><span></span><span></span></div>
+      <h2>Willkommen bei Synchronik</h2>
+      <p class="sub">Deine Dateien, sicher abgelegt und mit Versionsgeschichte – auf dem GitLab deiner Organisation.</p>
+      <label class="field">GitLab deiner Organisation</label>
+      <input type="text" value="https://gitlab.com" style="width:100%">
+      <label class="field">Kennung der Anwendung <span class="src">aus Einladungslink</span></label>
+      <input type="text" value="●●●●●●●●●●●●●●●●  (vom Admin)" style="width:100%" disabled>
+      <details style="margin-top:10px"><summary class="muted">Mehrere Personen an diesem Rechner?</summary><p class="muted" style="font-size:13px">Jede Person bekommt ein eigenes Profil mit eigener Anmeldung und eigenen Ordnern. <a href="#">Profil anlegen…</a></p></details>
+      <div class="row" style="margin-top:20px"><span class="grow"></span><button class="btn primary">Im Browser anmelden</button></div>
+    </div>
+    <div class="dialog" style="margin:0;flex:1;min-width:380px">
+      <div class="steps"><span class="done"></span><span class="done"></span><span></span></div>
+      <h2>Bitte im Browser bestätigen</h2>
+      <p class="sub">Dein Browser hat GitLab geöffnet. Prüfe, dass dort <b>du</b> angemeldet bist, und klicke „Erlauben“.</p>
+      <div class="code">K7LZ-HBEE</div>
+      <p class="muted" style="font-size:13px">Steht im Browser derselbe Code? Dann ist alles richtig.<br>Der Code gilt noch 4:12 Minuten.</p>
+      <div class="row" style="margin-top:14px;gap:8px"><button class="btn">Browser erneut öffnen</button><button class="btn">Adresse kopieren</button><span class="grow"></span><button class="btn">Abbrechen</button></div>
+    </div>
+  </div>
+</section>
+
+<!-- 3 ORDNER WÄHLEN -->
+<section class="screen" id="pick">
+  <p class="note">Nach der Anmeldung: alle Repos, in denen ich Mitglied bin (<code>synk repos --json</code>), gruppiert nach GitLab-Gruppe. Ankreuzen, Ablageort prüfen, fertig. Vorschlag für den Ablageort: ein Ordner „Synchronik“ im Benutzerordner, darin je Repo ein Unterordner mit lesbarem Namen. Später jederzeit erweiterbar („Ordner hinzufügen“).</p>
+  <div class="dialog" style="max-width:820px">
+    <div class="steps"><span class="done"></span><span class="done"></span><span class="done"></span></div>
+    <h2>Welche Ordner möchtest du auf diesem Rechner haben?</h2>
+    <p class="sub">Angemeldet als <b>Ralf Westphal</b> (ralf.westphal.wwe) bei gitlab.com</p>
+    <div class="row" style="margin-bottom:8px"><input type="search" placeholder="Suchen…" style="width:240px"><span class="grow"></span><span class="muted" style="font-size:12px">Ablage: </span><input type="text" value="~/Synchronik" style="width:200px"><button class="btn small">Ändern…</button></div>
+    <table>
+      <tr><th style="width:28px"></th><th>Repo</th><th>Deine Rolle</th><th>Größe</th><th>Lokaler Ordner</th></tr>
+      <tr><td colspan="5" class="muted" style="font-size:12px;background:#fafafa">work-with-ease</td></tr>
+      <tr><td><input type="checkbox" checked></td><td><b>Buchhaltung</b></td><td><span class="badge">Bearbeiten</span></td><td class="muted">1,2 GB</td><td>~/Synchronik/Buchhaltung</td></tr>
+      <tr><td><input type="checkbox" checked></td><td><b>Kunden</b></td><td><span class="badge">Bearbeiten</span></td><td class="muted">340 MB</td><td>~/Synchronik/Kunden</td></tr>
+      <tr><td><input type="checkbox" checked></td><td><b>Marketing</b></td><td><span class="badge">Bearbeiten</span></td><td class="muted">4,8 GB</td><td>~/Synchronik/Marketing</td></tr>
+      <tr><td><input type="checkbox"></td><td><b>Geschäftsführung</b></td><td><span class="badge ro">Nur lesen</span></td><td class="muted">90 MB</td><td class="muted">–</td></tr>
+      <tr><td colspan="5" class="muted" style="font-size:12px;background:#fafafa">Persönlich</td></tr>
+      <tr><td><input type="checkbox" checked></td><td><b>ralf.westphal.wwe / Ablage</b></td><td><span class="badge">Eigentümer</span></td><td class="muted">60 MB</td><td>~/Synchronik/Persönlich</td></tr>
+    </table>
+    <p class="muted" style="font-size:12.5px;margin-top:12px">Insgesamt werden etwa 6,4 GB geladen. Ältere Fassungen bleiben auf dem Server und werden nur bei Bedarf geholt.</p>
+    <div class="row" style="margin-top:12px"><button class="btn">Später</button><span class="grow"></span><button class="btn primary">4 Ordner einrichten</button></div>
+  </div>
+</section>
+
+<!-- 4 ÜBERSICHT -->
+<section class="screen" id="overview">
+  <p class="note">Hauptfenster, Startseite. Oben nur, was mich braucht (Konflikte, Probleme, zurückgehaltene Löschungen) – jeweils mit Erklärung und einer klaren Handlung. Darunter der Zustand jedes Ordners. Alles, was „wartet“, ist normal und zeigt nur die Karenzzeit.</p>
+  <div class="window">
+    <div class="titlebar"><i></i><i></i><i></i><span>Synchronik</span></div>
+    <div class="app">
+      <nav class="side">
+        <a class="on" href="#">🏠 Übersicht</a>
+        <a href="#">🕘 Aktivität</a>
+        <a href="#">🌿 Verlauf</a>
+        <a href="#">📁 Dateien &amp; Versionen</a>
+        <a href="#">⚙︎ Einstellungen</a>
+        <h4>Ordner</h4>
+        <a href="#"><span class="dot ok"></span>Buchhaltung</a>
+        <a href="#"><span class="dot wait"></span>Kunden<small>2</small></a>
+        <a href="#"><span class="dot bad"></span>Marketing<small>!</small></a>
+        <a href="#"><span class="dot ok"></span>Persönlich</a>
+        <a href="#" class="muted">＋ Ordner hinzufügen</a>
+      </nav>
+      <div class="main">
+        <h2>Übersicht</h2>
+        <p class="sub">Zuletzt abgeglichen vor 20 Sekunden · nächster Abgleich in 40 Sekunden</p>
+
+        <div class="card" style="border-left:4px solid var(--bad)">
+          <div class="row"><b class="grow">Marketing: Flyer Herbst.indd wurde gleichzeitig geändert</b><span class="badge err">Konflikt</span></div>
+          <p style="margin:6px 0">Du und Balin habt die Datei gleichzeitig bearbeitet. Balins Fassung (10:42) hat den Namen behalten, deine liegt daneben als <b>Flyer Herbst (Konflikt Ralf 2026-12-27).indd</b>.</p>
+          <p class="muted" style="margin:0 0 8px;font-size:12.5px">Tipp: Sprecht ab, wer welche Datei bearbeitet.</p>
+          <div class="row" style="gap:6px"><button class="btn small">Beide öffnen</button><button class="btn small">Meine behalten</button><button class="btn small">Balins behalten</button><button class="btn small">Später</button></div>
+        </div>
+
+        <div class="card" style="border-left:4px solid var(--wait)">
+          <div class="row"><b class="grow">Kunden: 84 Dateien gelöscht – zurückgehalten</b><span class="badge warn">Bitte bestätigen</span></div>
+          <p style="margin:6px 0">So viele Löschungen auf einmal sind oft ein Versehen (z. B. Ordner verschoben). Sie gehen erst raus, wenn du bestätigst.</p>
+          <div class="row" style="gap:6px"><button class="btn small">Liste ansehen</button><button class="btn small">Löschen bestätigen</button><button class="btn small">Dateien wiederherstellen</button></div>
+        </div>
+
+        <div class="card" style="border-left:4px solid var(--wait)">
+          <div class="row"><b class="grow">Kunden: „Angebot: Müller.docx“ kann nicht gesichert werden</b><span class="badge warn">Name</span></div>
+          <p style="margin:6px 0">Der Doppelpunkt ist unter Windows nicht erlaubt. Vorschlag: <b>Angebot - Müller.docx</b></p>
+          <div class="row" style="gap:6px"><button class="btn small">So umbenennen</button><button class="btn small">Im Finder zeigen</button></div>
+        </div>
+
+        <table class="card" style="padding:0">
+          <tr><th style="padding-left:14px">Ordner</th><th>Zustand</th><th>Wartet auf Versand</th><th>Zuletzt geändert</th><th></th></tr>
+          <tr><td style="padding-left:14px"><b>Buchhaltung</b></td><td><span class="dot ok"></span> synchron</td><td class="muted">–</td><td>Andrea, vor 3 Min.</td><td><button class="btn small">Im Finder</button></td></tr>
+          <tr><td style="padding-left:14px"><b>Kunden</b></td><td><span class="dot wait"></span> wartet</td><td>2 Dateien · in 1:40 <button class="btn small">Jetzt senden</button></td><td>du, vor 20 Sek.</td><td><button class="btn small">Im Finder</button></td></tr>
+          <tr><td style="padding-left:14px"><b>Marketing</b></td><td><span class="dot bad"></span> Konflikt</td><td class="muted">–</td><td>Balin, vor 12 Min.</td><td><button class="btn small">Im Finder</button></td></tr>
+          <tr><td style="padding-left:14px"><b>Persönlich</b></td><td><span class="dot ok"></span> synchron</td><td class="muted">–</td><td>du, gestern</td><td><button class="btn small">Im Finder</button></td></tr>
+          <tr><td style="padding-left:14px"><b>Geschäftsführung</b> <span class="badge ro">Nur lesen</span></td><td><span class="dot ok"></span> synchron</td><td class="muted">–</td><td>Ralf, Mo</td><td><button class="btn small">Im Finder</button></td></tr>
+        </table>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 5 AKTIVITÄT -->
+<section class="screen" id="activity">
+  <p class="note">Was hat sich getan? Ein Eintrag pro Sicherung (Commit), in Alltagssprache. Filter nach Ordner, Person, Zeitraum und Art; Suche nach Dateinamen und Personen. Klick auf eine Datei → ihre Versionen. Konflikte stehen mit Erklärung drin (F34). Technische Fehler (Netz weg) erscheinen nur, wenn sie länger dauern.</p>
+  <div class="window">
+    <div class="titlebar"><i></i><i></i><i></i><span>Synchronik – Aktivität</span></div>
+    <div class="app">
+      <nav class="side">
+        <a href="#">🏠 Übersicht</a><a class="on" href="#">🕘 Aktivität</a><a href="#">🌿 Verlauf</a><a href="#">📁 Dateien &amp; Versionen</a><a href="#">⚙︎ Einstellungen</a>
+        <h4>Ordner</h4>
+        <a href="#"><span class="dot ok"></span>Buchhaltung</a><a href="#"><span class="dot wait"></span>Kunden</a><a href="#"><span class="dot bad"></span>Marketing</a><a href="#"><span class="dot ok"></span>Persönlich</a>
+      </nav>
+      <div class="main">
+        <h2>Aktivität</h2>
+        <div class="filters">
+          <input type="search" placeholder="Datei oder Person suchen…" style="width:260px" value="">
+          <select><option>Alle Ordner</option><option>Buchhaltung</option><option>Kunden</option><option>Marketing</option></select>
+          <select><option>Alle Personen</option><option>Andrea</option><option>Balin</option><option>ich</option></select>
+          <select><option>Letzte 7 Tage</option><option>Heute</option><option>Letzter Monat</option><option>Zeitraum…</option></select>
+          <select><option>Alle Arten</option><option>Geändert</option><option>Neu</option><option>Gelöscht</option><option>Konflikte</option><option>Zweige &amp; Kapitel</option></select>
+        </div>
+        <div class="day">Heute</div>
+        <div class="ev"><span class="muted">10:51</span><div class="avatar" style="background:#c0587e">A</div><div><b>Andrea</b> hat 3 Dateien in <b>Buchhaltung</b> geändert<div class="files">Rechnung 2026-117.pdf · Offene Posten.xlsx · Belege/Taxi 12-23.jpg</div></div><button class="btn small">Ansehen</button></div>
+        <div class="ev"><span class="muted">10:42</span><div class="avatar" style="background:#3a8f6a">B</div><div><b>Balin</b> und <b>du</b> habt <b>Flyer Herbst.indd</b> gleichzeitig geändert <span class="badge err">Konflikt</span>
+          <div class="explain">Balins Fassung hat den Namen behalten. Deine liegt als „Flyer Herbst (Konflikt Ralf 2026-12-27).indd“ daneben. Tipp: Sprecht ab, wer welche Datei bearbeitet.</div></div><button class="btn small">Lösen</button></div>
+        <div class="ev"><span class="muted">09:15</span><div class="avatar" style="background:#2f6fde">R</div><div><b>Du</b> hast Kapitel <b>„Preisliste 2027“</b> in <b>Kunden</b> geschlossen<div class="files">14 Änderungen in 3 Tagen</div></div><button class="btn small">Im Verlauf</button></div>
+        <div class="day">Gestern</div>
+        <div class="ev"><span class="muted">17:03</span><div class="avatar" style="background:#7a6a5a">🤖</div><div><b>Claude (Agent)</b> hat <b>Notizen/Kunden-FAQ.md</b> geändert<div class="files">eigene Nachricht: „FAQ um Lieferzeiten ergänzt“</div></div><button class="btn small">Ansehen</button></div>
+        <div class="ev"><span class="muted">16:40</span><div class="avatar" style="background:#c0587e">A</div><div><b>Andrea</b> hat <b>Belege/Alt</b> (12 Dateien) gelöscht</div><button class="btn small">Wiederherstellen…</button></div>
+        <div class="ev"><span class="muted">11:20</span><div class="avatar" style="background:#2f6fde">R</div><div><b>Du</b> hast <b>Angebot Müller.docx</b> nach <b>Kunden/Müller GmbH/</b> verschoben</div><button class="btn small">Ansehen</button></div>
+        <p class="muted" style="text-align:center;margin-top:14px"><button class="btn small">Ältere laden</button></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 6 VERLAUF -->
+<section class="screen" id="history">
+  <p class="note">Verlauf eines Ordners, <b>senkrecht</b>: oben das Neueste, nach unten zurück in die Zeit. Links die Spuren – der Hauptstand als durchgehende blaue Linie, Zweige als eigene Spuren rechts daneben (gestrichelt = noch offen), Kapitel als Klammer am Hauptstand, Tags als Fähnchen. Rechts in jeder Zeile wer, wann, was. Bewusst kein Git-Graph mit jedem Commit: Zeilen sind zusammengefasste Sicherungen, ein Klick klappt Details auf. Aktionen oben (Zweig anlegen, Kapitel öffnen) und am Element.</p>
+  <div class="window">
+    <div class="titlebar"><i></i><i></i><i></i><span>Synchronik – Verlauf</span></div>
+    <div class="app">
+      <nav class="side">
+        <a href="#">🏠 Übersicht</a><a href="#">🕘 Aktivität</a><a class="on" href="#">🌿 Verlauf</a><a href="#">📁 Dateien &amp; Versionen</a><a href="#">⚙︎ Einstellungen</a>
+        <h4>Ordner</h4>
+        <a href="#"><span class="dot ok"></span>Buchhaltung</a><a href="#" class="on"><span class="dot wait"></span>Kunden</a><a href="#"><span class="dot bad"></span>Marketing</a>
+      </nav>
+      <div class="main">
+        <div class="row"><h2 class="grow">Kunden – Verlauf</h2>
+          <button class="btn small">＋ Zweig anlegen</button><button class="btn small">＋ Kapitel öffnen</button><button class="btn small">🏷 Stand markieren</button>
+          <select><option>alle Zweige</option><option>nur Hauptstand</option></select></div>
+        <p class="sub">Du arbeitest im <b>Hauptstand</b>. Offenes Kapitel: keins. Offene Zweige: „Messe Hamburg“ (Balin).</p>
+        <div class="card" style="display:flex;gap:4px;padding-top:0">
+          <svg width="200" height="558" viewBox="0 0 200 558" style="flex:none"><line x1="60" y1="22.0" x2="60" y2="558" stroke="#2f6fde" stroke-width="4"/><path d="M60 526.0 C 60 497.0, 110 507.0, 110 482.0 L110 306.0 C 110 282.0, 60 282.0, 60 262.0" fill="none" stroke="#3a8f6a" stroke-width="4"/><path d="M60 262.0 C 60 233.0, 160 243.0, 160 218.0 L160 22.0" fill="none" stroke="#c98a12" stroke-width="4" stroke-dasharray="7 4"/><path d="M44 130.0 L34 130.0 L34 438.0 L44 438.0" fill="none" stroke="#2f6fde" stroke-width="2"/><text x="24" y="284.0" fill="#2f6fde" font-size="11" transform="rotate(-90 24 284.0)" text-anchor="middle">Kapitel „Preisliste 2027“ (du)</text><circle cx="60" cy="42.0" r="6" fill="#2f6fde"/><circle cx="160" cy="86.0" r="6" fill="#c98a12"/><circle cx="60" cy="130.0" r="6" fill="#2f6fde"/><circle cx="60" cy="174.0" r="6" fill="#2f6fde"/><circle cx="160" cy="218.0" r="6" fill="#c98a12"/><circle cx="60" cy="262.0" r="8" fill="#fff" stroke="#2f6fde" stroke-width="4"/><circle cx="110" cy="306.0" r="6" fill="#3a8f6a"/><path d="M53 343.0 L67 343.0 L67 357.0 L60 352.0 L53 357.0 Z" fill="#6b5bd6"/><circle cx="110" cy="394.0" r="6" fill="#3a8f6a"/><circle cx="60" cy="438.0" r="6" fill="#2f6fde"/><circle cx="110" cy="482.0" r="6" fill="#3a8f6a"/><circle cx="60" cy="526.0" r="6" fill="#2f6fde"/></svg>
+          <div class="grow" style="padding-top:20px"><div style="height:44px;display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line)"><span class="muted" style="width:92px;font-size:12.5px">heute 10:51</span><b style="width:56px">Andrea</b><span class="grow">3 Dateien geändert</span></div><div style="height:44px;display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line)"><span class="muted" style="width:92px;font-size:12.5px">heute 10:20</span><b style="width:56px">Balin</b><span class="grow">Standplan.pdf neu <span class="badge" style="background:#c98a1222;color:#c98a12">Zweig „Messe Hamburg“</span></span></div><div style="height:44px;display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line)"><span class="muted" style="width:92px;font-size:12.5px">heute 09:15</span><b style="width:56px">du</b><span class="grow">Kapitel „Preisliste 2027“ geschlossen</span></div><div style="height:44px;display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line)"><span class="muted" style="width:92px;font-size:12.5px">Sa 26. 18:02</span><b style="width:56px">du</b><span class="grow">Preisliste.xlsx geändert</span></div><div style="height:44px;display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line)"><span class="muted" style="width:92px;font-size:12.5px">Sa 26. 11:40</span><b style="width:56px">Balin</b><span class="grow">Zweig „Messe Hamburg“ angelegt <span class="badge" style="background:#c98a1222;color:#c98a12">Zweig „Messe Hamburg“</span></span></div><div style="height:44px;display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line)"><span class="muted" style="width:92px;font-size:12.5px">Fr 25. 17:30</span><b style="width:56px">Andrea</b><span class="grow">Zweig „Preise 2027“ übernommen</span></div><div style="height:44px;display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line)"><span class="muted" style="width:92px;font-size:12.5px">Fr 25. 12:10</span><b style="width:56px">Andrea</b><span class="grow">Rabatte.docx geändert <span class="badge" style="background:#3a8f6a22;color:#3a8f6a">Zweig „Preise 2027“</span></span></div><div style="height:44px;display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line)"><span class="muted" style="width:92px;font-size:12.5px">Do 24. 16:00</span><b style="width:56px">du</b><span class="grow">🏷 Jahresende</span></div><div style="height:44px;display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line)"><span class="muted" style="width:92px;font-size:12.5px">Do 24. 09:30</span><b style="width:56px">Andrea</b><span class="grow">Preise 2027.xlsx neu <span class="badge" style="background:#3a8f6a22;color:#3a8f6a">Zweig „Preise 2027“</span></span></div><div style="height:44px;display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line)"><span class="muted" style="width:92px;font-size:12.5px">Mi 23. 14:20</span><b style="width:56px">du</b><span class="grow">Kapitel „Preisliste 2027“ geöffnet</span></div><div style="height:44px;display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line)"><span class="muted" style="width:92px;font-size:12.5px">Di 22. 10:05</span><b style="width:56px">Andrea</b><span class="grow">Zweig „Preise 2027“ angelegt <span class="badge" style="background:#3a8f6a22;color:#3a8f6a">Zweig „Preise 2027“</span></span></div><div style="height:44px;display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line)"><span class="muted" style="width:92px;font-size:12.5px">Di 22. 08:50</span><b style="width:56px">Balin</b><span class="grow">Angebot Müller.docx verschoben</span></div></div>
+        </div>
+        <div class="card">
+          <div class="row"><span class="dot" style="background:#c98a12"></span><b class="grow">Zweig „Messe Hamburg“ – Balin, seit Sa</b>
+            <button class="btn small">Ansehen</button><button class="btn small">Mitarbeiten (eigener Ordner)</button><button class="btn small">Übernehmen…</button></div>
+          <p class="muted" style="margin:6px 0 0;font-size:12.5px">2 Sicherungen, 5 Dateien. Mitarbeiten legt daneben einen Ordner „Kunden – Messe Hamburg“ an (Worktree, F36); der Hauptordner bleibt unverändert.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 7 DATEIEN & VERSIONEN -->
+<section class="screen" id="files">
+  <p class="note">Zwei Wege zu alten Ständen, in einem Bildschirm: <b>Zeitregler</b> oben (wie Time Machine) zeigt den ganzen Ordner, wie er zu einem Zeitpunkt war – auch gelöschte Dateien. <b>Versionsliste</b> rechts für die gewählte Datei (wie „Versionen durchsuchen“ in macOS). Wiederherstellen erzeugt eine neue Sicherung, die Geschichte bleibt unverändert. Wahlweise ersetzen oder als Kopie daneben.</p>
+  <div class="window">
+    <div class="titlebar"><i></i><i></i><i></i><span>Synchronik – Dateien &amp; Versionen</span></div>
+    <div class="app">
+      <nav class="side">
+        <a href="#">🏠 Übersicht</a><a href="#">🕘 Aktivität</a><a href="#">🌿 Verlauf</a><a class="on" href="#">📁 Dateien &amp; Versionen</a><a href="#">⚙︎ Einstellungen</a>
+        <h4>Ordner</h4>
+        <a href="#" class="on"><span class="dot ok"></span>Buchhaltung</a><a href="#"><span class="dot wait"></span>Kunden</a><a href="#"><span class="dot bad"></span>Marketing</a>
+      </nav>
+      <div class="main">
+        <div class="row"><h2 class="grow">Buchhaltung</h2><label class="muted" style="font-size:13px"><input type="checkbox" checked> Gelöschte zeigen</label><input type="search" placeholder="Datei suchen…"></div>
+        <p class="sub">Stand vom <b>Mi 23.12., 16:40</b> – vor Andreas Löschung „Belege/Alt“ <button class="btn small">Zurück zu jetzt</button></p>
+        <div class="slider">
+          <div class="track"></div>
+          <div class="tick" style="left:5%"></div><div class="tick" style="left:14%"></div><div class="tick tag" style="left:22%"></div><div class="tick" style="left:31%"></div><div class="tick" style="left:42%"></div><div class="tick" style="left:55%"></div><div class="tick" style="left:63%"></div><div class="tick" style="left:77%"></div><div class="tick" style="left:88%"></div><div class="tick" style="left:97%"></div>
+          <div class="knob" style="left:calc(55% - 9px)"></div>
+          <span class="lbl" style="left:5%">1. Dez</span><span class="lbl" style="left:22%">🏷 Monatsabschluss Nov</span><span class="lbl" style="left:55%">Mi 23.</span><span class="lbl" style="left:97%">jetzt</span>
+        </div>
+        <div class="split">
+          <div class="card tree" style="font-size:13.5px">
+            <div>📁 Belege</div>
+            <div style="padding-left:20px" class="del">📁 Alt <span class="badge" style="text-decoration:none">gelöscht Mi</span></div>
+            <div style="padding-left:20px">📄 Taxi 12-23.jpg</div>
+            <div>📁 Rechnungen 2026</div>
+            <div style="padding-left:20px">📄 Rechnung 2026-116.pdf</div>
+            <div style="padding-left:20px">📄 Rechnung 2026-117.pdf</div>
+            <div class="sel">📊 Offene Posten.xlsx</div>
+            <div>📊 Kassenbuch 2026.xlsx</div>
+            <div>📝 Notizen.md</div>
+          </div>
+          <div class="card">
+            <div class="row"><b class="grow">📊 Offene Posten.xlsx</b><button class="btn small">Öffnen</button></div>
+            <table style="margin-top:8px">
+              <tr><th>Fassung</th><th>Von</th><th>Größe</th><th></th></tr>
+              <tr><td><b>heute 10:51</b> <span class="badge">aktuell</span></td><td>Andrea</td><td>84 KB</td><td></td></tr>
+              <tr><td>Mi 23.12. 16:40</td><td>Andrea</td><td>81 KB</td><td><button class="btn small">Vorschau</button> <button class="btn small">Wiederherstellen ▾</button></td></tr>
+              <tr><td>Di 22.12. 09:12</td><td>du</td><td>80 KB</td><td><button class="btn small">Vorschau</button> <button class="btn small">Wiederherstellen ▾</button></td></tr>
+              <tr><td>🏷 Monatsabschluss Nov</td><td>Andrea</td><td>77 KB</td><td><button class="btn small">Vorschau</button> <button class="btn small">Wiederherstellen ▾</button></td></tr>
+              <tr><td class="muted">… 23 ältere</td><td></td><td></td><td></td></tr>
+            </table>
+            <p class="muted" style="font-size:12.5px;margin:10px 0 0">Wiederherstellen ▾: <i>Aktuelle Fassung ersetzen</i> · <i>Als Kopie daneben legen</i> · <i>Unterschiede zeigen</i> (Text, später Office F30). Ältere Fassungen großer Dateien lädt synk erst beim Öffnen vom Server.</p>
+          </div>
+        </div>
+        <div class="row" style="margin-top:4px;gap:6px"><button class="btn">Ordner „Belege/Alt“ wiederherstellen</button><button class="btn">Ganzen Stand vom 23.12. als Kopie speichern…</button></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 8 EINSTELLUNGEN -->
+<section class="screen" id="settings">
+  <p class="note">Drei Ebenen: <b>Allgemein</b> (diese App, dieser Rechner), <b>pro Ordner</b> (überschreibt Allgemein) und <b>für alle im Repo</b> (steht in .synchronik.json, gilt für alle Mitglieder; ändern nur Maintainer). Lila Hinweis = woher der Wert kommt. Fortgeschrittenes eingeklappt.</p>
+  <div class="window">
+    <div class="titlebar"><i></i><i></i><i></i><span>Synchronik – Einstellungen</span></div>
+    <div class="app">
+      <nav class="side">
+        <a href="#">🏠 Übersicht</a><a href="#">🕘 Aktivität</a><a href="#">🌿 Verlauf</a><a href="#">📁 Dateien &amp; Versionen</a><a class="on" href="#">⚙︎ Einstellungen</a>
+      </nav>
+      <div class="main">
+        <div class="tabs"><span>Allgemein</span><span>Konto</span><span class="on">Ordner: Kunden</span><span>Benachrichtigungen</span></div>
+        <div class="set">
+          <span>Synchronisieren</span><span><label><input type="checkbox" checked> aktiv</label> &nbsp; <button class="btn small">Pausieren für 1 Stunde</button></span>
+          <span>Lokaler Ordner</span><span><input type="text" value="~/Synchronik/Kunden" style="width:260px"> <button class="btn small">Verschieben…</button></span>
+          <span>Karenzzeit</span><span><select><option>2 Minuten</option><option>30 Sekunden</option><option>5 Minuten</option><option>15 Minuten</option></select><span class="src">wie Allgemein</span></span>
+          <span class="hint">So lange muss eine Datei unverändert sein, bevor sie gesendet wird. „Jetzt senden“ geht immer.</span>
+          <span>Abrufintervall</span><span><select><option>1 Minute</option><option>15 Sekunden</option><option>5 Minuten</option></select><span class="src">wie Allgemein</span></span>
+          <span class="hint">So oft fragt synk, ob es Neues gibt.</span>
+          <span>Löschungen zurückhalten ab</span><span><input type="text" value="50" style="width:60px"> Dateien auf einmal<span class="src">wie Allgemein</span></span>
+          <span>Maximale Dateigröße</span><span>100 MB<span class="src">für alle im Repo · ändern: Maintainer</span></span>
+          <span>Alte Fassungen lokal</span><span><select><option>nur bei Bedarf laden (empfohlen)</option><option>alle Textdateien lokal (für KI-Arbeit)</option></select></span>
+          <span>Zweig</span><span>Hauptstand (main) <button class="btn small">Wechseln…</button></span>
+          <span>Zugriff</span><span><span class="badge">Bearbeiten</span> <span class="muted" style="font-size:12px">laut GitLab · <a href="#">im Browser öffnen</a></span></span>
+        </div>
+        <details style="margin-top:16px"><summary><b>Fortgeschritten</b></summary>
+          <div class="set" style="margin-top:10px">
+            <span>Ausgeschlossene Dateien</span><span class="muted">.DS_Store, Thumbs.db, ~$*.docx, *.tmp … <button class="btn small">Bearbeiten</button></span>
+            <span>Lokalen Speicher aufräumen</span><span>alle 24 Stunden <button class="btn small">Jetzt aufräumen (1,4 GB frei)</button></span>
+            <span>Protokoll</span><span><button class="btn small">Protokolldatei zeigen</button></span>
+            <span>Ordner abmelden</span><span><button class="btn small">Nicht mehr synchronisieren…</button> <span class="muted" style="font-size:12px">Dateien bleiben</span></span>
+          </div>
+        </details>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+  document.querySelectorAll('header.nav button').forEach(b => b.onclick = () => {
+    document.querySelectorAll('header.nav button').forEach(x => x.classList.toggle('on', x === b));
+    document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === b.dataset.s));
+    scrollTo(0, 0);
+  });
+</script>
+</body>
+</html>

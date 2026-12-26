@@ -222,3 +222,25 @@ func TestLFS_MissingStopsTheSync(t *testing.T) {
 		t.Errorf("status %q %+v", r.Status, r.Messages)
 	}
 }
+
+// Without Git LFS, add says so before cloning and leaves no half folder behind.
+func TestLFS_MissingStopsTheAdd(t *testing.T) {
+	gitBin, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git not found")
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(gitBin), "git-lfs")); err == nil {
+		t.Skip("git-lfs is next to git; cannot hide it")
+	}
+	w := newWorld(t)
+	eng := w.eng
+	eng.Git.Env = append(append([]string{}, eng.Git.Env...), "PATH="+filepath.Dir(gitBin))
+	dir := filepath.Join(t.TempDir(), "neu")
+	_, err = eng.Add(context.Background(), AddOptions{Remote: w.env.Remote, Dir: dir, Profile: "default"})
+	if err == nil || !strings.Contains(err.Error(), "Git LFS is not installed") {
+		t.Fatalf("error %v", err)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Errorf("folder left behind: %v", err)
+	}
+}
