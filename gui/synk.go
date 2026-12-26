@@ -177,6 +177,25 @@ func (s *Synk) Pending() ([]PendingFile, error) {
 	return files, nil
 }
 
+// Log returns the activity (synk log --json) of all folders or of one, newest first.
+// The entries are passed on as synk writes them.
+func (s *Synk) Log(folder string, limit int) (json.RawMessage, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	args := []string{"log", "--json", "--limit", strconv.Itoa(limit)}
+	if folder != "" {
+		args = append(args, folder)
+	}
+	out, err := s.run(ctx, args...)
+	if err != nil {
+		return nil, err
+	}
+	if !json.Valid(out) {
+		return nil, fmt.Errorf("synk log: no valid answer")
+	}
+	return json.RawMessage(out), nil
+}
+
 // PushNow sends all local changes without waiting for the quiet time.
 func (s *Synk) PushNow() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)

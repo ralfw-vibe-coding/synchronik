@@ -439,13 +439,31 @@ func (e Engine) trackedFiles(ctx context.Context, dir string) ([]string, error) 
 }
 
 // stage adds the current state of paths (including their removal) to the index.
+// Removed files go through "git rm --ignore-unmatch": "git add" fails for a path that is
+// neither in the folder nor in the index any more, e.g. after another tool's "git mv"
+// staged a rename (F28).
 func (e Engine) stage(ctx context.Context, dir string, paths []string) error {
-	if len(paths) == 0 {
-		return nil
+	var present, gone []string
+	for _, p := range paths {
+		if _, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(p))); err == nil {
+			present = append(present, p)
+		} else {
+			gone = append(gone, p)
+		}
 	}
-	stdin := strings.Join(paths, "\x00") + "\x00"
-	_, err := e.runIn(ctx, dir, stdin, "--literal-pathspecs", "add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul")
-	return err
+	if len(gone) > 0 {
+		stdin := strings.Join(gone, "\x00") + "\x00"
+		if _, err := e.runIn(ctx, dir, stdin, "--literal-pathspecs", "rm", "-q", "-r", "--cached", "--ignore-unmatch", "--pathspec-from-file=-", "--pathspec-file-nul"); err != nil {
+			return err
+		}
+	}
+	if len(present) > 0 {
+		stdin := strings.Join(present, "\x00") + "\x00"
+		if _, err := e.runIn(ctx, dir, stdin, "--literal-pathspecs", "add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // unstage resets the index entries of paths to HEAD; the work tree is not touched.

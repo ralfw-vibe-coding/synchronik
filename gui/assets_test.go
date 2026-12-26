@@ -12,8 +12,8 @@ import (
 func TestAssetsServePageAndRuntime(t *testing.T) {
 	h := application.BundledAssetFileServer(assets)
 	for path, want := range map[string]string{
-		"/index.html": `from "/wails/runtime.js"`,
-		"/wails/runtime.js":    "ByName",
+		"/index.html":       `from "/wails/runtime.js"`,
+		"/wails/runtime.js": "ByName",
 	} {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))

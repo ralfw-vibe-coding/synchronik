@@ -1,0 +1,36 @@
+// Fake Wails runtime with sample data: look at gui/frontend in a browser (gui/dev/ui_shots.sh).
+const now = Date.now(), H = 3600000, R = "/Users/anna/Synchronik/";
+const ago = ms => new Date(now - ms).toISOString();
+const st = { profile: "anna", watching: true, accounts: [{ url: "https://gitlab.com", username: "anna.berger", name: "Anna Berger" }],
+  repos: [
+    { repo: R + "synk-test", status: "synced", head: "a", time: ago(40000) },
+    { repo: R + "Kunden mit einem sehr langen Ordnernamen", status: "pending", head: "b", time: ago(300000), messages: [{ code: "waiting_for_quiet_time", detail: "2" }] },
+    { repo: R + "Marketing", status: "conflict", head: "c", time: ago(900000), messages: [{ code: "conflict_copy_open", path: "Flyer Herbst (Konflikt Anna 2026-12-26).indd", detail: "Flyer Herbst.indd" }] },
+    { repo: R + "Buchhaltung", status: "problem", head: "d", time: ago(90000), messages: [{ code: "deletions_held", detail: "84" }] },
+  ] };
+const pend = [
+  { repo: st.repos[1].repo, path: "Angebote/2026/Angebot Müller GmbH – überarbeitete Fassung mit langem Namen.docx", state: "waiting", ready_at: new Date(now + 100000).toISOString() },
+  { repo: st.repos[1].repo, path: "Notizen.txt", state: "ready" },
+];
+const log = [
+  { repo: R + "Kunden mit einem sehr langen Ordnernamen", commit: "1", time: ago(0.05 * H), author: "Anna Berger", kind: "changes", subject: "synk: 1 modified", pushed: false, files: [{ change: "modified", path: "Angebote/Angebot Müller.docx" }], files_total: 1 },
+  { repo: R + "Marketing", commit: "2", time: ago(0.3 * H), author: "Balin", kind: "conflict", conflicts: 1, merge: true, pushed: true, files: [], files_total: 0 },
+  { repo: R + "Marketing", commit: "3", time: ago(0.5 * H), author: "Balin", kind: "changes", pushed: true, files: [{ change: "added", path: "Flyer/Flyer Winter.indd" }, { change: "modified", path: "Flyer/Flyer Herbst.indd" }, { change: "renamed", from: "Logo alt.png", path: "Archiv/Logo alt.png" }, { change: "deleted", path: "Entwurf.txt" }, { change: "added", path: "Fotos/IMG_0001.jpg" }, { change: "added", path: "Fotos/IMG_0002.jpg" }], files_total: 6 },
+  { repo: R + "synk-test", commit: "4", time: ago(26 * H), author: "Dwalin Fundin", kind: "deletions", pushed: true, files: [{ change: "deleted", path: "alt/a.txt" }, { change: "deleted", path: "alt/b.txt" }], files_total: 87 },
+  { repo: R + "synk-test", commit: "5", time: ago(27 * H), author: "Claude", kind: "", subject: "Add meeting notes for the december planning session", pushed: true, files: [{ change: "added", path: "Notizen/Planung Dezember.md" }, { change: "modified", path: "README.md" }], files_total: 2 },
+  { repo: R + "synk-test", commit: "6", time: ago(80 * H), author: "Anna Berger", kind: "changes", subject: "synk: set up .gitattributes", pushed: true, files: [{ change: "added", path: ".gitattributes" }], files_total: 1 },
+];
+const repos = [{ url: "https://gitlab.com", username: "anna.berger", repos: [
+  { path: "beispiel-gmbh/synk-test", name: "beispiel-gmbh / synk-test", role: "Owner", read_only: false, folders: [R + "synk-test"] },
+  { path: "beispiel-gmbh/kunden", name: "beispiel-gmbh / Kunden", role: "Developer", read_only: false },
+  { path: "beispiel-gmbh/geschaeftsfuehrung", name: "beispiel-gmbh / Geschäftsführung und ein sehr langer Name", role: "Reporter", read_only: true },
+  { path: "anna.berger/ablage", name: "Anna Berger / Ablage", role: "Owner", read_only: false },
+] }];
+const answers = { Status: st, Pending: pend, Repos: repos, FolderName: "x",
+  Defaults: { url: "https://gitlab.com", client_id: "", folder: R.slice(0, -1), home: "/Users/anna" } };
+export const Call = { ByName: async (m, ...a) => {
+  const k = m.split(".").pop();
+  if (k === "Log") return log.filter(e => !a[0] || e.repo === a[0]).slice(0, a[1]);
+  return k in answers ? structuredClone(answers[k]) : null;
+} };
+export const Events = { On: () => {} };

@@ -4,124 +4,174 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
+  /* Layout grid: everything sits on a 12 px grid. Sizes, gaps and paddings are multiples of
+     --u (12 px); only running text uses half steps (18 px line height). Every control
+     (button, select, text field) is --h (24 px) high. */
   :root {
-    --bg: #f5f5f7; --side: #ececef; --sideSel: #d9dbe1; --panel: #fff; --line: #e3e3e8; --text: #1d1d1f; --muted: #6e6e73;
-    --accent: #2f6fde; --accentSoft: #e6eefc; --ok: #2e9d5b; --wait: #c98a12; --bad: #d1453b; --info: #6b5bd6;
+    --u: 12px; --h: 24px;
+    --bg: #f5f5f7; --side: #ececef; --sideSel: #dcdee4; --panel: #fff; --line: #e3e3e8; --lineStrong: #cfd1d8; --text: #1d1d1f; --muted: #6e6e73;
+    --field: rgba(120,120,128,.08);
+    --accent: #2f6fde; --accentSoft: rgba(47,111,222,.18); --ok: #2e9d5b; --wait: #c98a12; --bad: #d1453b; --info: #6b5bd6;
     --warnSoft: #fff4dc; --warnText: #8a5d00; --badSoft: #fde6e4; --badText: #a7281f; --roSoft: #efe9ff; --roText: #5a45c8; --chip: #eef0f4;
+    --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5' fill='none' stroke='%236e6e73' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    --lens: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Ccircle cx='5' cy='5' r='3.6' fill='none' stroke='%236e6e73' stroke-width='1.3'/%3E%3Cpath d='M7.7 7.7 10.5 10.5' stroke='%236e6e73' stroke-width='1.3' stroke-linecap='round'/%3E%3C/svg%3E");
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #1e1e20; --side: #252528; --sideSel: #3a3a3e; --panel: #2c2c2f; --line: #3a3a3d; --text: #f2f2f7; --muted: #9a9aa0;
-      --accentSoft: #22324f; --warnSoft: #3b3220; --warnText: #f0c46a; --badSoft: #43201e; --badText: #ff8f86; --roSoft: #2f2848; --roText: #b8a8ff; --chip: #3a3a3e;
+      --bg: #1e1e20; --side: #252528; --sideSel: #3a3a3e; --panel: #2c2c2f; --line: #3a3a3d; --lineStrong: #4a4a4e; --text: #f2f2f7; --muted: #9a9aa0;
+      --field: rgba(255,255,255,.06);
+      --warnSoft: #3b3220; --warnText: #f0c46a; --badSoft: #43201e; --badText: #ff8f86; --roSoft: #2f2848; --roText: #b8a8ff; --chip: #3a3a3e;
     }
   }
   * { box-sizing: border-box; min-width: 0; }
   html, body { height: 100%; }
-  body { margin: 0; font: 13.5px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: var(--bg); color: var(--text);
+  body { margin: 0; font: 13px/24px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: var(--bg); color: var(--text);
          user-select: none; -webkit-user-select: none; overflow: hidden; }
-  button, input { font: inherit; color: inherit; }
+  button, input, select { font: inherit; color: inherit; }
+  p { margin: 0; line-height: 18px; }
   .muted { color: var(--muted); } .small { font-size: 12px; }
-  .row { display: flex; align-items: center; gap: 8px; }
+  .row { display: flex; align-items: center; gap: var(--u); }
+  .row.wrap-row { flex-wrap: wrap; }
   .grow { flex: 1; }
   .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .wrap { overflow-wrap: anywhere; }
   .hidden { display: none !important; }
-  h1 { font-size: 22px; margin: 0 0 4px; font-weight: 650; }
-  h2 { font-size: 20px; margin: 0 0 2px; font-weight: 650; }
-  h3 { font-size: 13px; margin: 22px 0 8px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
-  .sub { color: var(--muted); margin: 0 0 18px; }
-  .dot { width: 9px; height: 9px; border-radius: 50%; flex: none; background: #a1a1a6; display: inline-block; }
+  .mt-1 { margin-top: 12px; } .mt-2 { margin-top: 24px; } .mb-1 { margin-bottom: 12px; } .mb-2 { margin-bottom: 24px; } .m-0 { margin: 0; }
+  .pad { padding: 12px; }
+  h1 { font-size: 22px; line-height: 36px; margin: 0; font-weight: 650; }
+  h2 { font-size: 20px; line-height: 36px; margin: 0; font-weight: 650; }
+  h3 { font-size: 11px; line-height: 24px; margin: 24px 0 12px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
+  .sub { color: var(--muted); margin: 3px 0 24px; line-height: 18px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: #a1a1a6; display: inline-block; margin: 2px; }
   .st-synced { background: var(--ok); } .st-pending, .st-busy { background: var(--wait); }
   .st-conflict, .st-problem, .st-error, .st-history_rewritten { background: var(--bad); }
-  .btn { border: 1px solid var(--line); background: var(--panel); border-radius: 7px; padding: 5px 12px; font-size: 13px; cursor: pointer; white-space: nowrap; }
-  .btn:hover:not(:disabled) { filter: brightness(.97); }
+
+  /* controls: one height for all */
+  .btn, select, input[type=text], input[type=search] { height: var(--h); border-radius: 6px; font-size: 13px; line-height: 22px; }
+  .btn { border: 1px solid var(--lineStrong); background: var(--panel); padding: 0 12px; cursor: pointer; white-space: nowrap; flex: none; }
+  .btn:hover:not(:disabled) { background: var(--chip); }
   .btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .btn.primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); }
   .btn.danger { color: var(--bad); }
-  .btn:disabled { opacity: .5; cursor: default; }
-  .btn.sm { padding: 2px 9px; font-size: 12px; }
-  .link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font-size: inherit; }
-  .badge { font-size: 11px; padding: 1px 7px; border-radius: 10px; background: var(--chip); white-space: nowrap; display: inline-block; }
+  .btn:disabled, .btn.primary:disabled { background: transparent; border-color: var(--line); color: var(--muted); cursor: default; }
+  .link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font-size: inherit; line-height: inherit; }
+  select { appearance: none; -webkit-appearance: none; border: 1px solid var(--line); background: var(--panel) var(--chevron) no-repeat right 6px center;
+           padding: 0 24px 0 12px; cursor: pointer; }
+  select:hover { border-color: var(--lineStrong); }
+  input[type=text], input[type=search] { width: 100%; border: 1px solid transparent; background-color: var(--field); padding: 0 12px;
+           -webkit-user-select: text; user-select: text; outline: none; }
+  input[type=search] { -webkit-appearance: none; appearance: none; background-image: var(--lens); background-repeat: no-repeat; background-position: 8px center; padding-left: 24px; }
+  input[type=search]::-webkit-search-decoration { -webkit-appearance: none; }
+  input::placeholder { color: var(--muted); opacity: .8; }
+  input:focus, select:focus, .btn:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accentSoft); }
+  .badge { font-size: 11px; line-height: 18px; padding: 0 6px; border-radius: 9px; background: var(--chip); white-space: nowrap; display: inline-block; vertical-align: middle; }
   .badge.ro { background: var(--roSoft); color: var(--roText); }
   .badge.warn { background: var(--warnSoft); color: var(--warnText); }
   .badge.err { background: var(--badSoft); color: var(--badText); }
-  .badge.soon { background: var(--chip); color: var(--muted); font-size: 10px; }
-  input[type=text] { width: 100%; border: 1px solid var(--line); border-radius: 7px; padding: 7px 9px; background: var(--panel); -webkit-user-select: text; user-select: text; }
-  .err { color: var(--bad); font-size: 12.5px; margin-top: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .badge.soon { color: var(--muted); font-size: 10px; }
+  .err { color: var(--bad); font-size: 12px; line-height: 18px; margin-top: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
   .err:empty { display: none; }
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin-bottom: 12px; }
-  .card.attn-bad { border-left: 4px solid var(--bad); } .card.attn-warn { border-left: 4px solid var(--wait); } .card.attn-info { border-left: 4px solid var(--info); }
-  .card p { margin: 6px 0; }
-  .actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
-  .avatar { width: 30px; height: 30px; border-radius: 50%; color: #fff; font-weight: 600; display: flex; align-items: center; justify-content: center; flex: none; background: var(--accent); }
 
-  /* main window: sidebar + content */
-  .app { display: grid; grid-template-columns: 220px 1fr; height: 100vh; }
-  .side { background: var(--side); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 14px 8px 10px; overflow: hidden; }
-  .side .brand { display: flex; align-items: center; gap: 8px; padding: 2px 8px 12px; font-weight: 650; font-size: 15px; }
-  .side .brand img { width: 26px; height: 26px; }
-  .side nav { overflow-y: auto; flex: 1; }
-  .side h4 { margin: 16px 8px 4px; font-size: 11px; text-transform: uppercase; color: var(--muted); letter-spacing: .05em; font-weight: 600; }
-  .nav { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border-radius: 6px; border: 0; background: none; text-align: left; cursor: pointer; font-size: 13.5px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-bottom: 12px; }
+  .card.attn-bad { box-shadow: inset 3px 0 0 var(--bad); } .card.attn-warn { box-shadow: inset 3px 0 0 var(--wait); } .card.attn-info { box-shadow: inset 3px 0 0 var(--info); }
+  .card p { margin: 6px 0 0; } .card .row > p { margin: 0; }
+  .actions { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 12px; }
+  .avatar { width: 24px; height: 24px; border-radius: 50%; color: #fff; font-size: 11px; font-weight: 600; display: flex; align-items: center; justify-content: center; flex: none; background: var(--accent); }
+
+  /* main window: sidebar (18 units) + content */
+  .app { display: grid; grid-template-columns: 216px 1fr; height: 100vh; }
+  .side { background: var(--side); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 12px; overflow: hidden; }
+  .side .brand { display: flex; align-items: center; gap: 12px; height: 36px; margin-bottom: 12px; font-weight: 650; font-size: 15px; }
+  .side .brand img { width: 24px; height: 24px; }
+  .side nav { overflow-y: auto; flex: 1; margin: 0 -6px; }
+  .side h4 { margin: 24px 6px 0; font-size: 11px; line-height: 24px; text-transform: uppercase; color: var(--muted); letter-spacing: .05em; font-weight: 600; }
+  .nav { display: flex; align-items: center; gap: 6px; width: 100%; height: 24px; padding: 0 6px; border-radius: 6px; border: 0; background: none; text-align: left; cursor: pointer; font-size: 13px; }
   .nav:hover { background: rgba(127,127,127,.12); }
   .nav.on { background: var(--sideSel); font-weight: 550; }
-  .nav .ico { width: 18px; text-align: center; flex: none; opacity: .8; }
+  .nav .ico { width: 12px; text-align: center; flex: none; opacity: .8; display: flex; justify-content: center; }
   .nav .count { margin-left: auto; font-size: 11px; color: var(--muted); }
   .nav .count.bad { color: var(--bad); font-weight: 700; }
   .nav.dim { color: var(--muted); }
-  .account { border-top: 1px solid var(--line); padding: 10px 6px 0; margin-top: 6px; display: flex; gap: 8px; align-items: center; }
-  .content { overflow-y: auto; padding: 24px 28px 40px; }
-  .content > section { max-width: 920px; }
+  .account { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 12px; display: flex; gap: 12px; align-items: center; line-height: 18px; }
+  .account .avatar { width: 36px; height: 36px; font-size: 14px; }
+  .content { overflow-y: auto; padding: 24px 36px 36px; }
+  .content > section { max-width: 912px; }
+  .pagehead { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 24px; }
+  .pagehead .sub { margin: 0; }
 
-  /* tables */
+  /* tables: rows 36 high */
   table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-  td, th { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  td, th { text-align: left; padding: 6px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; line-height: 24px; }
+  td .small, td.small { line-height: 18px; }
   tr:last-child td { border-bottom: 0; }
-  th { font-size: 12px; color: var(--muted); font-weight: 500; }
-  table.card { padding: 0; border-collapse: separate; border-spacing: 0; }
-  table.card td:first-child, table.card th:first-child { padding-left: 14px; }
+  th { font-size: 11px; color: var(--muted); font-weight: 500; }
+  table.card { padding: 0; border-collapse: separate; border-spacing: 0; overflow: hidden; }
   tr.click { cursor: pointer; } tr.click:hover td { background: rgba(127,127,127,.06); }
 
   @media (max-width: 780px) {
-    .app { grid-template-columns: 180px 1fr; }
-    .content { padding: 20px 18px 32px; }
+    .app { grid-template-columns: 168px 1fr; }
+    .content { padding: 24px; }
     .wide-only { display: none; }
   }
+  /* activity */
+  .filters { display: flex; gap: 12px; flex-wrap: wrap; }
+  .filters select { max-width: 216px; }
+  input[type=search] { flex: 1; min-width: 144px; width: auto; }
+  .day { font-size: 11px; line-height: 24px; color: var(--muted); margin: 24px 0 0; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+  .ev { display: grid; grid-template-columns: 36px 24px 1fr; gap: 12px; align-items: start; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .ev .time { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .ev .what { overflow-wrap: anywhere; }
+  .ev .meta { font-size: 12px; line-height: 18px; color: var(--muted); }
+  .flist { margin-top: 6px; font-size: 12px; line-height: 18px; }
+  .flist div { display: flex; gap: 6px; align-items: baseline; }
+  .flist .ic { width: 12px; flex: none; text-align: center; font-weight: 700; }
+  .flist .added .ic { color: var(--ok); } .flist .deleted .ic { color: var(--bad); } .flist .deleted .p { text-decoration: line-through; color: var(--muted); }
+  .flist .modified .ic { color: var(--wait); } .flist .renamed .ic { color: var(--info); }
+  .flist .p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .flist .p.click { cursor: pointer; } .flist .p.click:hover { text-decoration: underline; }
+  .flist + .link { font-size: 12px; line-height: 18px; margin-left: 18px; }
+  .ev.conflict .what b.k { color: var(--bad); }
+
   /* setup (login, pick): centered dialog over the whole window */
   .setup { height: 100vh; overflow-y: auto; padding: 36px 24px; }
-  .dialog { max-width: 560px; margin: 0 auto; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 30px rgba(0,0,0,.08); padding: 26px 30px; }
-  .dialog.wide { max-width: 820px; }
-  .steps { display: flex; gap: 6px; margin-bottom: 20px; }
-  .steps span { flex: 1; height: 4px; border-radius: 2px; background: var(--line); }
+  .dialog { max-width: 576px; margin: 0 auto; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 36px rgba(0,0,0,.08); padding: 36px; }
+  .dialog.wide { max-width: 816px; }
+  .steps { display: flex; gap: 12px; height: 4px; margin-bottom: 24px; }
+  .steps span { flex: 1; border-radius: 2px; background: var(--line); }
   .steps span.done { background: var(--accent); }
-  label.field { display: block; margin: 14px 0 5px; font-weight: 550; }
-  .hint { font-size: 12px; color: var(--muted); margin-top: 4px; }
-  .code { font: 600 28px/1 ui-monospace, Menlo, monospace; letter-spacing: .12em; background: var(--chip); border-radius: 8px; padding: 12px 18px; display: inline-block; margin: 8px 0 10px; -webkit-user-select: text; user-select: text; }
-  .group td { background: var(--bg); font-size: 12px; color: var(--muted); padding-top: 6px; padding-bottom: 6px; }
+  label.field { display: block; margin: 24px 0 6px; font-weight: 550; line-height: 18px; }
+  .hint { font-size: 12px; line-height: 18px; color: var(--muted); margin-top: 6px; }
+  .code { font: 600 28px/48px ui-monospace, Menlo, monospace; letter-spacing: .12em; background: var(--chip); border-radius: 12px; padding: 0 24px; display: inline-block; margin: 0 0 12px; -webkit-user-select: text; user-select: text; }
+  .group td { background: var(--bg); font-size: 11px; color: var(--muted); padding-top: 0; padding-bottom: 0; }
 
-  /* menu bar popover */
+  /* menu bar panel */
   body.pop { background: transparent; }
   .pop .panel { height: 100vh; display: flex; flex-direction: column; background: var(--bg); padding: 12px; }
-  .pop .list { flex: 1; overflow-y: auto; margin: 0 -4px; }
-  .pop .item { display: flex; gap: 9px; align-items: center; padding: 7px 6px; border-radius: 6px; cursor: default; }
+  .pop .list { flex: 1; overflow-y: auto; margin: 0 -6px; }
+  .pop .item { display: flex; gap: 12px; align-items: center; min-height: 36px; padding: 6px; border-radius: 6px; cursor: default; }
   .pop .item:hover { background: rgba(127,127,127,.10); }
-  .pop hr { border: 0; border-top: 1px solid var(--line); margin: 8px 0; width: 100%; }
-  .pop .msg { font-size: 12px; color: var(--muted); margin: -3px 0 4px 24px; overflow-wrap: anywhere; }
+  .pop hr { border: 0; border-top: 1px solid var(--line); margin: 12px 0; width: 100%; }
+  .pop .msg { font-size: 12px; line-height: 18px; color: var(--muted); margin: -6px 0 6px 30px; overflow-wrap: anywhere; }
+  .pop .recent { font-size: 12px; line-height: 18px; }
+  .pop .recent .item { align-items: flex-start; }
+  .pop .label { font-size: 11px; line-height: 24px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; margin: 0 0 0 6px; }
 </style>
 </head>
 <body>
 
 <!-- ============ menu bar popover ============ -->
 <div id="pop" class="panel hidden">
-  <div class="row"><img src="/icon.png" alt="" style="width:22px;height:22px"><b class="grow" style="font-size:15px">Synchronik</b><span class="muted small ellipsis" id="popWho"></span></div>
-  <div class="muted small" id="popSummary" style="margin:6px 0 0 30px"></div>
+  <div class="row"><img src="/icon.png" alt="" style="width:24px;height:24px"><b class="grow" style="font-size:15px">Synchronik</b><span class="muted small ellipsis" id="popWho"></span></div>
+  <div class="muted small" id="popSummary" style="margin-left:36px;line-height:18px"></div>
   <hr>
   <div class="list" id="popList"></div>
+  <div id="popRecentBox" class="hidden"><hr><div class="label">Zuletzt</div><div class="recent" id="popRecent"></div></div>
   <hr>
-  <div class="row" style="flex-wrap:wrap;gap:6px">
-    <button class="btn primary sm" id="popPush" disabled>Jetzt senden</button>
-    <button class="btn sm" id="popPause">Pausieren</button>
+  <div class="row wrap-row">
+    <button class="btn primary" id="popPush" disabled>Jetzt senden</button>
+    <button class="btn" id="popPause">Pausieren</button>
     <span class="grow"></span>
-    <button class="btn sm" id="popOpen">Synchronik öffnen</button>
+    <button class="btn" id="popOpen">Öffnen</button>
   </div>
   <div class="err" id="popErr"></div>
 </div>
@@ -137,7 +187,7 @@
     <label class="field" for="clientId">Kennung der Anwendung</label>
     <input type="text" id="clientId" spellcheck="false" placeholder="Application ID – bekommst du von deinem Admin">
     <div class="hint">Die „Application ID“ der Anwendung Synchronik deiner Organisation. Später kommt sie mit einem Einladungslink.</div>
-    <div class="row" style="margin-top:22px"><button class="btn hidden" id="loginBack">Zurück</button><span class="grow"></span><button class="btn primary" id="loginBtn">Im Browser anmelden</button></div>
+    <div class="row mt-2"><button class="btn hidden" id="loginBack">Zurück</button><span class="grow"></span><button class="btn primary" id="loginBtn">Im Browser anmelden</button></div>
     <div class="err" id="loginErr"></div>
   </section>
 
@@ -146,20 +196,20 @@
     <h1>Bitte im Browser bestätigen</h1>
     <p class="sub">Dein Browser hat GitLab geöffnet. Prüfe, dass dort <b>du</b> angemeldet bist, und klicke „Erlauben“.</p>
     <div class="code" id="code">…</div>
-    <p class="muted" style="font-size:13px">Steht im Browser derselbe Code? Dann ist alles richtig.<br><span id="left"></span></p>
-    <div class="row" style="margin-top:14px;flex-wrap:wrap"><button class="btn" id="copyLink">Adresse kopieren</button><span class="grow"></span><button class="btn" id="cancelLogin">Abbrechen</button></div>
+    <p class="muted">Steht im Browser derselbe Code? Dann ist alles richtig.<br><span id="left"></span></p>
+    <div class="row wrap-row mt-2"><button class="btn" id="copyLink">Adresse kopieren</button><span class="grow"></span><button class="btn" id="cancelLogin">Abbrechen</button></div>
   </section>
 
   <section id="v-pick" class="dialog wide hidden">
     <div class="steps"><span class="done"></span><span class="done"></span><span class="done"></span></div>
     <h1>Welche Ordner möchtest du auf diesem Rechner haben?</h1>
     <p class="sub" id="pickWho"></p>
-    <div class="row" style="margin-bottom:10px;flex-wrap:wrap">
-      <span class="muted">Ablage:</span><b class="ellipsis grow" id="base"></b><button class="btn sm" id="chooseBase">Ändern…</button>
+    <div class="row wrap-row mb-1">
+      <span class="muted">Ablage:</span><b class="ellipsis grow" id="base"></b><button class="btn" id="chooseBase">Ändern…</button>
     </div>
     <div class="card" style="padding:0;overflow:hidden"><table id="pickTable"></table></div>
     <p class="muted small">Ältere Fassungen bleiben auf dem Server und werden nur bei Bedarf geladen.</p>
-    <div class="row" style="margin-top:14px"><button class="btn" id="pickLater">Später</button><span class="grow"></span><button class="btn primary" id="addBtn" disabled>Einrichten</button></div>
+    <div class="row mt-2"><button class="btn" id="pickLater">Später</button><span class="grow"></span><button class="btn primary" id="addBtn" disabled>Einrichten</button></div>
     <div class="err" id="pickErr"></div>
   </section>
 </div>
@@ -170,7 +220,7 @@
     <div class="brand"><img src="/icon.png" alt="">Synchronik</div>
     <nav>
       <button class="nav" data-page="overview"><span class="ico">⌂</span>Übersicht<span class="count" id="navAttn"></span></button>
-      <button class="nav dim" data-page="soon-activity"><span class="ico">◷</span>Aktivität<span class="count"><span class="badge soon">bald</span></span></button>
+      <button class="nav" data-page="activity"><span class="ico">◷</span>Aktivität</button>
       <button class="nav dim" data-page="soon-history"><span class="ico">⑂</span>Verlauf<span class="count"><span class="badge soon">bald</span></span></button>
       <button class="nav dim" data-page="soon-files"><span class="ico">▤</span>Versionen<span class="count"><span class="badge soon">bald</span></span></button>
       <button class="nav dim" data-page="soon-settings"><span class="ico">⚙︎</span>Einstellungen<span class="count"><span class="badge soon">bald</span></span></button>
@@ -194,7 +244,7 @@
       <p class="sub" id="ovSub"></p>
       <div id="ovAttn"></div>
       <table class="card" id="ovTable"></table>
-      <div class="row" style="gap:6px;flex-wrap:wrap">
+      <div class="row wrap-row">
         <button class="btn primary" id="ovPush" disabled>Jetzt senden</button>
         <button class="btn" id="ovPause">Alle pausieren</button>
       </div>
@@ -203,44 +253,60 @@
 
     <!-- one folder -->
     <section id="p-folder" class="hidden">
-      <div class="row" style="align-items:flex-start;flex-wrap:wrap">
+      <div class="pagehead">
         <div class="grow">
           <h2 class="ellipsis" id="fName"></h2>
           <div class="muted small ellipsis" id="fPath"></div>
         </div>
         <button class="btn" id="fFinder">Im Finder zeigen</button>
       </div>
-      <div class="card" style="margin-top:16px">
+      <div class="card">
         <div class="row"><span class="dot" id="fDot"></span><b id="fState" class="grow"></b><span class="muted small" id="fTime"></span></div>
         <div class="actions">
-          <button class="btn sm" id="fSync">Jetzt abgleichen</button>
-          <button class="btn sm primary" id="fPush" disabled>Jetzt senden</button>
-          <button class="btn sm" id="fPause">Pausieren</button>
+          <button class="btn" id="fSync">Jetzt abgleichen</button>
+          <button class="btn primary" id="fPush" disabled>Jetzt senden</button>
+          <button class="btn" id="fPause">Pausieren</button>
         </div>
         <div class="err" id="fErr"></div>
       </div>
       <div id="fAttn"></div>
       <h3>Noch nicht auf dem Server</h3>
       <div id="fPending"></div>
+      <h3 class="row"><span class="grow">Letzte Änderungen</span><button class="link" id="fAllActivity" style="text-transform:none;letter-spacing:0;font-size:12px;font-weight:500">Alle anzeigen</button></h3>
+      <div id="fRecent"><p class="muted">Lade …</p></div>
       <h3>Ordner</h3>
       <div class="card">
-        <div class="row" style="flex-wrap:wrap"><span class="grow">Diesen Ordner nicht mehr synchronisieren. Der Ordner und seine Dateien bleiben auf diesem Rechner.</span>
-          <button class="btn sm danger" id="fRemove">Entfernen…</button></div>
-        <div class="row hidden" id="fRemoveAsk" style="margin-top:10px;flex-wrap:wrap"><b class="grow">Wirklich nicht mehr synchronisieren?</b>
-          <button class="btn sm" id="fRemoveNo">Abbrechen</button><button class="btn sm danger" id="fRemoveYes">Ja, entfernen</button></div>
+        <div class="row wrap-row"><p class="grow">Diesen Ordner nicht mehr synchronisieren. Der Ordner und seine Dateien bleiben auf diesem Rechner.</p>
+          <button class="btn danger" id="fRemove">Entfernen…</button></div>
+        <div class="row wrap-row hidden mt-1" id="fRemoveAsk"><b class="grow">Wirklich nicht mehr synchronisieren?</b>
+          <button class="btn" id="fRemoveNo">Abbrechen</button><button class="btn danger" id="fRemoveYes">Ja, entfernen</button></div>
       </div>
+    </section>
+
+    <!-- activity -->
+    <section id="p-activity" class="hidden">
+      <h2>Aktivität</h2>
+      <p class="sub">Wer hat wann welche Dateien geändert – neueste zuerst.</p>
+      <div class="filters">
+        <select id="aFolder"><option value="">Alle Ordner</option></select>
+        <select id="aPerson"><option value="">Alle Personen</option></select>
+        <input type="search" id="aSearch" placeholder="Datei oder Person suchen …" spellcheck="false">
+      </div>
+      <div id="aList"><p class="muted">Lade …</p></div>
+      <div class="row mt-2"><button class="btn hidden" id="aMore">Ältere laden</button><span class="muted small" id="aCount"></span></div>
+      <div class="err" id="aErr"></div>
     </section>
 
     <!-- coming soon -->
     <section id="p-soon" class="hidden">
       <h2 id="soonTitle"></h2>
       <p class="sub">Kommt in einem der nächsten Schritte.</p>
-      <div class="card"><p id="soonText" style="margin:0"></p></div>
+      <div class="card"><p id="soonText"></p></div>
     </section>
   </main>
 </div>
 
-<div id="fatal" class="err" style="display:none;padding:16px"></div>
+<div id="fatal" class="err" style="display:none;padding:12px"></div>
 <script>
   // Shows script errors instead of an empty window.
   const fatal = t => { const f = document.getElementById("fatal"); f.style.display = "block"; f.textContent += t + "\n"; };
@@ -346,7 +412,7 @@ function renderPop() {
   const list = $("popList");
   if (!a && !st.repos.length) {
     $("popSummary").textContent = "";
-    list.innerHTML = `<div style="padding:16px 8px"><p style="margin:0 0 10px">Synchronik ist noch nicht eingerichtet.</p><button class="btn primary" id="popSetup">Einrichten…</button></div>`;
+    list.innerHTML = `<div class="pad"><p class="mb-1">Synchronik ist noch nicht eingerichtet.</p><button class="btn primary" id="popSetup">Einrichten…</button></div>`;
     $("popSetup").onclick = () => call("ShowMain");
   } else {
     const attn = st.repos.reduce((n, r) => n + (r.messages || []).filter(m => ["bad", "warn"].includes(describe(m).sev)).length, 0);
@@ -364,6 +430,7 @@ function renderPop() {
       list.appendChild(el);
     }
   }
+  loadRecent();
   const n = pend.filter(sendable).length;
   $("popPush").disabled = !n;
   $("popPush").textContent = n ? `Jetzt senden (${n})` : "Jetzt senden";
@@ -417,9 +484,10 @@ function renderApp() {
   $("accHost").textContent = a ? new URL(a.url).host : "";
   $("logoutBtn").textContent = a ? "Abmelden" : "Anmelden";
 
-  for (const s of ["overview", "folder", "soon"]) $("p-" + s).classList.toggle("hidden", !(page === s || (s === "soon" && page.startsWith("soon-"))));
+  for (const s of ["overview", "folder", "activity", "soon"]) $("p-" + s).classList.toggle("hidden", !(page === s || (s === "soon" && page.startsWith("soon-"))));
   if (page === "overview") renderOverview();
-  else if (page === "folder") renderFolder();
+  else if (page === "folder") { renderFolder(); loadActivity(); }
+  else if (page === "activity") { fillActivityFilters(); loadActivity(); }
   else renderSoon();
 }
 
@@ -429,7 +497,7 @@ function attnCard(r, m, withFolder) {
   el.className = `card attn-${d.sev === "bad" ? "bad" : d.sev === "warn" ? "warn" : "info"}`;
   el.innerHTML = `<div class="row"><b class="grow wrap">${withFolder ? esc(base(r.repo)) + ": " : ""}${esc(d.title)}</b>${d.sev === "bad" ? '<span class="badge err">braucht dich</span>' : d.sev === "warn" ? '<span class="badge warn">bitte ansehen</span>' : ""}</div>${d.text ? `<p class="wrap">${esc(d.text)}</p>` : ""}<div class="actions"></div><div class="err"></div>`;
   const act = el.querySelector(".actions"), err = el.querySelector(".err");
-  const btn = (label, fn, cls = "") => { const b = document.createElement("button"); b.className = "btn sm " + cls; b.textContent = label; b.onclick = async () => { b.disabled = true; try { await fn(); err.textContent = ""; } catch (x) { err.textContent = errText(x); } b.disabled = false; lastRender = ""; tick(); }; act.appendChild(b); };
+  const btn = (label, fn, cls = "") => { const b = document.createElement("button"); b.className = "btn " + cls; b.textContent = label; b.onclick = async () => { b.disabled = true; try { await fn(); err.textContent = ""; } catch (x) { err.textContent = errText(x); } b.disabled = false; lastRender = ""; tick(); }; act.appendChild(b); };
   if (d.open) btn("Im Finder zeigen", () => call("OpenFolder", (r.repo + "/" + d.open).replace(/\/[^/]*$/, "")));
   if (d.deletions) { btn("Löschen bestätigen", () => call("Deletions", r.repo, "confirm")); btn("Dateien wiederherstellen", () => call("Deletions", r.repo, "revert")); }
   if (d.relogin) btn("Neu anmelden", async () => startLogin(), "primary");
@@ -460,12 +528,12 @@ function renderOverview() {
     tr.innerHTML = `<td><b class="ellipsis" style="display:block">${esc(base(r.repo))}</b><div class="muted small ellipsis">${esc(short(r.repo))}</div></td>
       <td><div class="row"><span class="dot st-${r.status}"></span><span class="ellipsis">${esc(words[r.status] || r.status)}</span></div><div class="muted small">${esc(ago(r.time))}</div></td>
       <td class="ellipsis">${s.length ? plural(s.length, "Datei", "Dateien") : '<span class="muted">–</span>'}</td>
-      <td class="wide-only" style="text-align:right"><button class="btn sm">Im Finder</button></td>`;
+      <td class="wide-only" style="text-align:right"><button class="btn">Im Finder</button></td>`;
     tr.onclick = () => go("folder", r.repo);
     tr.querySelector("button").onclick = e => { e.stopPropagation(); call("OpenFolder", r.repo); };
     t.appendChild(tr);
   }
-  if (!st.repos.length) t.innerHTML = `<tr><td class="muted" style="padding:16px">Noch keine Ordner. <button class="link" id="ovAdd">Ordner hinzufügen</button></td></tr>`;
+  if (!st.repos.length) t.innerHTML = `<tr><td class="muted pad">Noch keine Ordner. <button class="link" id="ovAdd">Ordner hinzufügen</button></td></tr>`;
   if ($("ovAdd")) $("ovAdd").onclick = () => startPick();
   $("ovPush").disabled = !n;
   $("ovPush").textContent = n ? `Jetzt senden (${n})` : "Jetzt senden";
@@ -494,7 +562,7 @@ function renderFolder() {
   for (const m of r.messages || []) if (describe(m).sev !== "quiet" || m.code === "server_unreachable") box.appendChild(attnCard(r, m, false));
 
   const pe = $("fPending");
-  if (!p.length) pe.innerHTML = `<p class="muted" style="margin:0">Alles ist auf dem Server.</p>`;
+  if (!p.length) pe.innerHTML = `<p class="muted">Alles ist auf dem Server.</p>`;
   else {
     pe.innerHTML = `<table class="card"><tr><th>Datei</th><th style="width:42%">Stand</th></tr>${p.map(f =>
       `<tr><td class="ellipsis" title="${esc(f.path)}">${esc(f.path)}</td><td class="muted small">${esc(pendingWords[f.state] || f.state)}${f.state === "waiting" && f.ready_at ? " · " + until(f.ready_at) : ""}</td></tr>`).join("")}</table>`;
@@ -516,6 +584,169 @@ $("fRemoveYes").onclick = async () => {
   try { await call("RemoveFolder", folder); $("fRemoveAsk").classList.add("hidden"); go("overview"); tick(); }
   catch (x) { $("fErr").textContent = errText(x); }
 };
+
+// ---------- activity ----------
+// Entries come from "synk log --json". The page loads again when a folder's head changes.
+const act = { key: "", entries: [], limit: 200, token: 0 };
+const recent = { key: "", entries: [] };     // menu bar panel
+const headsKey = () => st.repos.map(r => r.repo + ":" + (r.head || "")).join("|");
+const asList = x => (typeof x === "string" ? JSON.parse(x) : x) || [];
+
+async function loadActivity() {
+  const want = page === "folder" ? { folder, limit: 6 } : { folder: $("aFolder").value, limit: act.limit };
+  const key = JSON.stringify([page, want, headsKey()]);
+  if (key === act.key) return;
+  act.key = key;
+  const token = ++act.token;
+  try {
+    const list = asList(await call("Log", want.folder, want.limit));
+    if (token !== act.token) return;
+    act.entries = list;
+    $("aErr").textContent = "";
+  } catch (e) {
+    if (token !== act.token) return;
+    act.entries = [];
+    (page === "folder" ? $("fErr") : $("aErr")).textContent = errText(e);
+  }
+  if (page === "activity") renderActivity();
+  if (page === "folder") renderRecent();
+}
+
+function fillActivityFilters() {
+  const sel = $("aFolder"), cur = sel.value;
+  const opts = [""].concat(st.repos.map(r => r.repo));
+  if ([...sel.options].map(o => o.value).join("|") !== opts.join("|")) {
+    sel.innerHTML = opts.map(r => `<option value="${esc(r)}">${r ? esc(base(r)) : "Alle Ordner"}</option>`).join("");
+    sel.value = opts.includes(cur) ? cur : "";
+  }
+}
+$("aFolder").onchange = () => { act.limit = 200; loadActivity(); };
+$("aPerson").onchange = () => renderActivity();
+$("aSearch").oninput = () => renderActivity();
+$("aMore").onclick = () => { act.limit += 200; loadActivity(); };
+$("fAllActivity").onclick = () => { go("activity"); fillActivityFilters(); $("aFolder").value = folder || $("aFolder").value; act.key = ""; loadActivity(); };
+
+const isMe = e => { const a = account(); return !!a && (e.author === a.name || e.author === a.username); };
+const hidden = p => p === ".gitattributes" || p === ".synchronik.json";
+const verbs = { added: "hinzugefügt", modified: "geändert", deleted: "gelöscht", renamed: "umbenannt" };
+const icons = { added: "+", modified: "✎", deleted: "−", renamed: "→" };
+
+function avatarColor(name) {
+  let h = 0; for (const c of name || "?") h = (h * 31 + c.charCodeAt(0)) % 360;
+  return `hsl(${h} 45% 45%)`;
+}
+
+// sentence describes an entry: "Anna hat Angebot.txt geändert", "Du hast 3 Dateien gelöscht".
+function sentence(e) {
+  const me = isMe(e), who = `<b>${me ? "Du" : esc(e.author)}</b>`, hat = me ? "hast" : "hat";
+  const files = e.files || [], n = e.files_total || files.length;
+  if (e.kind === "conflict") return `${who} – <b class="k">Konflikt</b>: ${e.conflicts ? plural(e.conflicts, "Konfliktkopie", "Konfliktkopien") : "Konfliktkopie"} angelegt, beide Fassungen sind erhalten`;
+  if (n && files.every(f => hidden(f.path))) return files.some(f => f.path === ".synchronik.json") ? `${who} ${hat} die Einstellungen des Ordners geändert` : `${who} ${hat} den Ordner eingerichtet`;
+  if (n === 1) return `${who} ${hat} <b>${esc(base(files[0].path))}</b> ${verbs[files[0].change] || "geändert"}`;
+  const kinds = new Set(files.map(f => f.change));
+  if (kinds.size === 1) return `${who} ${hat} ${n} Dateien ${verbs[[...kinds][0]]}`;
+  return `${who} ${hat} ${n} Dateien geändert`;
+}
+function counts(e) {
+  const c = {};
+  for (const f of e.files || []) c[f.change] = (c[f.change] || 0) + 1;
+  const words = { added: "neu", modified: "geändert", deleted: "gelöscht", renamed: "umbenannt" };
+  return Object.keys(words).filter(k => c[k]).map(k => `${c[k]} ${words[k]}`).join(", ");
+}
+function dayLabel(d) {
+  const t = new Date(); t.setHours(0, 0, 0, 0);
+  const x = new Date(d); x.setHours(0, 0, 0, 0);
+  const diff = Math.round((t - x) / 86400000);
+  if (diff === 0) return "Heute";
+  if (diff === 1) return "Gestern";
+  return x.toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long", year: x.getFullYear() === t.getFullYear() ? undefined : "numeric" });
+}
+
+// entryEl renders one entry; showFolder adds the folder name (activity of all folders).
+function entryEl(e, showFolder, max = 4) {
+  const el = document.createElement("div");
+  el.className = "ev" + (e.kind === "conflict" ? " conflict" : "");
+  const t = new Date(e.time);
+  const meta = [
+    showFolder ? esc(base(e.repo)) : "",
+    (e.files_total || 0) > 1 && new Set((e.files || []).map(f => f.change)).size > 1 && (e.files || []).length === e.files_total ? counts(e) : "",
+    e.kind === "" && e.subject ? `„${esc(e.subject)}“` : "",
+  ].filter(Boolean).join(" · ");
+  el.innerHTML = `<div class="time">${t.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}</div>
+    <div class="avatar" style="background:${avatarColor(e.author)}">${esc((e.author || "?").trim()[0].toUpperCase())}</div>
+    <div><div class="what">${sentence(e)}${e.pushed ? "" : ' <span class="badge warn">noch nicht gesendet</span>'}</div>
+    ${meta ? `<div class="meta">${meta}</div>` : ""}<div class="flist"></div></div>`;
+  const fl = el.querySelector(".flist");
+  const files = (e.files || []).filter(f => !hidden(f.path));
+  const show = list => {
+    fl.innerHTML = "";
+    for (const f of list) {
+      const row = document.createElement("div");
+      row.className = f.change;
+      row.innerHTML = `<span class="ic">${icons[f.change] || "·"}</span><span class="p ${f.change !== "deleted" ? "click" : ""}"></span>`;
+      const p = row.querySelector(".p");
+      p.textContent = f.from ? `${f.from} → ${f.path}` : f.path;
+      p.title = f.change !== "deleted" ? "Im Finder zeigen" : "";
+      if (f.change !== "deleted") p.onclick = () => call("OpenFolder", (e.repo + "/" + f.path).replace(/\/[^/]*$/, ""));
+      fl.appendChild(row);
+    }
+  };
+  if (files.length <= 1 && (e.files_total || 0) <= 1) return el; // the sentence names the file
+  show(files.slice(0, max));
+  const more = (e.files_total || files.length) - Math.min(max, files.length);
+  if (more > 0) {
+    const b = document.createElement("button");
+    b.className = "link small"; b.textContent = `+ ${more} weitere`;
+    b.onclick = () => { show(files); if (e.files_total > files.length) fl.insertAdjacentHTML("beforeend", `<div class="muted">… und ${e.files_total - files.length} weitere</div>`); };
+    fl.after(b);
+  }
+  return el;
+}
+
+function renderActivity() {
+  // people for the filter
+  const ps = $("aPerson"), cur = ps.value;
+  const people = [...new Set(act.entries.map(e => e.author))].sort((a, b) => a.localeCompare(b, "de"));
+  const opts = [""].concat(people);
+  if ([...ps.options].map(o => o.value).join("|") !== opts.join("|")) {
+    ps.innerHTML = opts.map(p => `<option value="${esc(p)}">${p ? esc(p) : "Alle Personen"}</option>`).join("");
+    ps.value = opts.includes(cur) ? cur : "";
+  }
+  const q = $("aSearch").value.trim().toLowerCase();
+  const list = act.entries.filter(e => (!ps.value || e.author === ps.value) &&
+    (!q || e.author.toLowerCase().includes(q) || (e.subject || "").toLowerCase().includes(q) || (e.files || []).some(f => f.path.toLowerCase().includes(q) || (f.from || "").toLowerCase().includes(q))));
+  const box = $("aList");
+  box.innerHTML = "";
+  let day = "";
+  const allFolders = !$("aFolder").value && st.repos.length > 1;
+  for (const e of list) {
+    const d = dayLabel(e.time);
+    if (d !== day) { day = d; box.insertAdjacentHTML("beforeend", `<div class="day">${esc(d)}</div>`); }
+    box.appendChild(entryEl(e, allFolders));
+  }
+  if (!list.length) box.innerHTML = `<p class="muted">${act.entries.length ? "Nichts gefunden." : "Noch keine Änderungen."}</p>`;
+  $("aMore").classList.toggle("hidden", act.entries.length < act.limit);
+  $("aCount").textContent = q || ps.value ? `${list.length} von ${act.entries.length} Einträgen` : "";
+}
+
+function renderRecent() {
+  const box = $("fRecent");
+  box.innerHTML = "";
+  for (const e of act.entries.slice(0, 5)) box.appendChild(entryEl(e, false, 3));
+  if (!act.entries.length) box.innerHTML = `<p class="muted">Noch keine Änderungen.</p>`;
+}
+
+// The menu bar panel shows the last three entries of all folders.
+async function loadRecent() {
+  const key = headsKey();
+  if (key === recent.key || !st.repos.length) return;
+  recent.key = key;
+  try { recent.entries = asList(await call("Log", "", 3)); } catch { recent.entries = []; }
+  const box = $("popRecent");
+  box.innerHTML = recent.entries.map(e => `<div class="item"><div class="avatar" style="background:${avatarColor(e.author)}">${esc((e.author || "?").trim()[0].toUpperCase())}</div>
+    <div class="grow"><div class="wrap">${sentence(e)}</div><div class="muted small">${esc(base(e.repo))} · ${esc(ago(e.time))}</div></div></div>`).join("");
+  $("popRecentBox").classList.toggle("hidden", !recent.entries.length);
+}
 
 const soon = {
   "soon-activity": ["Aktivität", "Was sich getan hat, in Alltagssprache: wer wann welche Dateien geändert hat, filterbar nach Ordner und Person, durchsuchbar nach Dateinamen."],
@@ -573,15 +804,15 @@ async function startPick() {
   $("base").title = baseFolder;
   $("pickErr").textContent = "";
   const t = $("pickTable");
-  t.innerHTML = `<tr><td class="muted" style="padding:16px">Lade Repos …</td></tr>`;
+  t.innerHTML = `<tr><td class="muted pad">Lade Repos …</td></tr>`;
   let accounts;
   try { accounts = await call("Repos"); } catch (e) { t.innerHTML = ""; $("pickErr").textContent = errText(e); return; }
   const a = accounts[0];
   $("pickWho").textContent = a ? `Angemeldet als ${a.username} bei ${new URL(a.url).host}` : "";
   if (a && a.error) { t.innerHTML = ""; $("pickErr").textContent = a.error; return; }
   const repos = a ? a.repos : [];
-  if (!repos.length) { t.innerHTML = `<tr><td class="muted" style="padding:16px">Du bist noch in keinem Repo Mitglied. Bitte lass dich einladen.</td></tr>`; return updAdd(); }
-  t.innerHTML = `<tr><th style="width:40px"></th><th style="width:36%">Repo</th><th style="width:120px">Zugriff</th><th>Lokaler Ordner</th></tr>`;
+  if (!repos.length) { t.innerHTML = `<tr><td class="muted pad">Du bist noch in keinem Repo Mitglied. Bitte lass dich einladen.</td></tr>`; return updAdd(); }
+  t.innerHTML = `<tr><th style="width:36px"></th><th style="width:36%">Repo</th><th style="width:120px">Zugriff</th><th>Lokaler Ordner</th></tr>`;
   // grouped by GitLab group ("work-with-ease / synk-test")
   const groups = {};
   for (const r of repos) { const g = r.path.includes("/") ? r.path.slice(0, r.path.lastIndexOf("/")) : ""; (groups[g] = groups[g] || []).push(r); }
@@ -630,13 +861,13 @@ $("addBtn").onclick = async () => {
 $("pickLater").onclick = () => { pickSkipped = true; showMode("app"); lastRender = ""; tick(); };
 
 // ---------- start ----------
-// The address may name a screen (for tests and later links): #pick, #login, #folder=<path>, #soon-history
+// The address may name a screen (for tests and later links): #pick, #login, #activity, #folder=<path>
 const hash = decodeURIComponent(location.hash.slice(1));
 if (isMain) { showMode("app"); go("overview"); }
 if (isMain && hash === "pick") startPick();
 else if (isMain && hash === "login") startLogin();
 else if (isMain && hash.startsWith("folder=")) { await load(); go("folder", hash.slice(7)); }
-else if (isMain && hash.startsWith("soon-")) go(hash);
+else if (isMain && (hash === "activity" || hash.startsWith("soon-"))) { await load(); go(hash); }
 tick();
 setInterval(() => { if (!isMain || mode === "app") tick(); }, 3000);
 </script>

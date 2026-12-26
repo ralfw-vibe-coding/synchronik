@@ -63,6 +63,9 @@ Commands:
               Send local changes now, without waiting for the quiet time. Without
               arguments: everything in all folders. Files still being written and
               held-back deletions stay protected.
+  log [--json] [--limit <n>] [--since <date>] [<folder>...]
+              Show the activity: who changed which files when, newest first
+              (default: the last 200 entries of all folders).
   status [--json] [<folder>...]
               Show the result of the last pass, without running one.
   pause [<folder>...]
@@ -138,6 +141,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return cmdPending(ctx, *profile, fs.Args()[1:], stdout, stderr)
 	case "push":
 		return cmdPush(ctx, *profile, fs.Args()[1:], stdout, stderr)
+	case "log":
+		return cmdLog(ctx, *profile, fs.Args()[1:], stdout, stderr)
 	case "status":
 		return cmdStatus(ctx, *profile, fs.Args()[1:], stdout, stderr)
 	case "pause", "resume":

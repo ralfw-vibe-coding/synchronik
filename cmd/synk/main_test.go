@@ -245,4 +245,24 @@ func TestPendingAndPush(t *testing.T) {
 	if code := run(ctx, []string{"push", env.Root}, &out, &errOut); code != 1 {
 		t.Errorf("push outside any folder: exit %d", code)
 	}
+
+	// The activity shows both sends, newest first.
+	out.Reset()
+	if code := run(ctx, []string{"log", "--limit", "2"}, &out, &errOut); code != 0 ||
+		!strings.Contains(out.String(), "added    Entwurf.md") || !strings.Contains(out.String(), "added    Bericht.docx") ||
+		strings.Index(out.String(), "Entwurf.md") > strings.Index(out.String(), "Bericht.docx") {
+		t.Errorf("log: exit %d\n%s%s", code, out.String(), errOut.String())
+	}
+	out.Reset()
+	run(ctx, []string{"log", "--json", "--since", "2000-01-01"}, &out, &errOut)
+	var entries []struct {
+		Kind   string `json:"kind"`
+		Pushed bool   `json:"pushed"`
+		Files  []struct {
+			Change, Path string
+		} `json:"files"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &entries); err != nil || len(entries) < 2 || !entries[0].Pushed || entries[0].Kind != "changes" {
+		t.Errorf("log --json: %v\n%s", err, out.String())
+	}
 }
