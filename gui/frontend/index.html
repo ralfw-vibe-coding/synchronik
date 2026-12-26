@@ -67,6 +67,7 @@
   input:focus, select:focus, .btn:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accentSoft); }
   .badge { font-size: 11px; line-height: 18px; padding: 0 6px; border-radius: 9px; background: var(--chip); white-space: nowrap; display: inline-block; vertical-align: middle; }
   .badge.ro { background: var(--roSoft); color: var(--roText); }
+  .badge.big { font-size: 13px; line-height: 24px; padding: 0 12px; border-radius: 12px; font-weight: 600; flex: none; }
   .badge.warn { background: var(--warnSoft); color: var(--warnText); }
   .badge.err { background: var(--badSoft); color: var(--badText); }
   .badge.soon { color: var(--muted); font-size: 10px; }
@@ -261,18 +262,19 @@
     <section id="p-folder" class="hidden">
       <div class="pagehead">
         <div class="grow">
-          <h2 class="ellipsis" id="fName"></h2>
+          <div class="row"><h2 class="ellipsis" id="fName"></h2><span class="badge ro big hidden" id="fRO">Nur lesen</span></div>
           <div class="muted small ellipsis" id="fPath"></div>
         </div>
         <button class="btn" id="fFinder">Im Finder zeigen</button>
       </div>
       <div class="card">
-        <div class="row"><span class="dot" id="fDot"></span><b id="fState"></b><span class="badge ro hidden" id="fRO" title="Du darfst hier nur lesen: Änderungen kommen an, eigene werden nicht gesendet.">Nur lesen</span><span class="grow"></span><span class="muted small" id="fTime"></span></div>
+        <div class="row"><span class="dot" id="fDot"></span><b id="fState" class="grow"></b><span class="muted small" id="fTime"></span></div>
         <div class="actions">
           <button class="btn" id="fSync">Jetzt abgleichen</button>
           <button class="btn primary" id="fPush" disabled>Jetzt senden</button>
           <button class="btn" id="fPause">Pausieren</button>
         </div>
+        <p class="muted hidden" id="fROText">Du hast in diesem Ordner nur Lesezugriff. Änderungen anderer kommen an, eigene Änderungen werden nicht gesendet.</p>
         <div class="err" id="fErr"></div>
       </div>
       <div id="fAttn"></div>
@@ -346,7 +348,7 @@ function describe(m) {
     case "conflict_copy_open": return { sev: "bad", title: `Konflikt bei ${base(d || p)}`, text: `Die Datei wurde gleichzeitig hier und anderswo geändert. Die andere Fassung hat den Namen behalten, die zweite liegt daneben als „${base(p)}“. Vergleiche beide, übernimm, was du brauchst, und lösche dann die Kopie.`, open: p };
     case "conflict_copy_created": return { sev: "bad", title: `Konfliktkopie angelegt: ${base(d || p)}`, text: `Beide Fassungen sind erhalten.`, open: d };
     case "deletions_held": return { sev: "warn", title: `${plural(+d || 0, "Löschung", "Löschungen")} zurückgehalten`, text: `So viele Löschungen auf einmal sind oft ein Versehen, z. B. ein verschobener Ordner. Sie gehen erst raus, wenn du bestätigst.`, deletions: true };
-    case "read_only_local_changes": return { sev: "info", title: `${plural(+d || 0, "Änderung bleibt", "Änderungen bleiben")} nur auf diesem Rechner`, text: `Du darfst in diesem Ordner nur lesen. Eigene Änderungen werden nicht gesendet; speichere eigene Fassungen besser woanders.` };
+    case "read_only_local_changes": return { sev: "info", title: `${plural(+d || 0, "Änderung bleibt", "Änderungen bleiben")} nur auf diesem Rechner`, text: `Andere sehen sie nicht. Eigene Fassungen speicherst du besser in einem Ordner, in dem du schreiben darfst.` };
     case "read_only_local_commits": return { sev: "warn", title: `Lokale Sicherungen in einem Nur-Lese-Ordner`, text: `Hier wurden Änderungen gesichert, die nicht gesendet werden dürfen.` };
     case "auth_failed": return { sev: "bad", title: `Anmeldung abgelaufen`, text: `GitLab nimmt die Anmeldung nicht mehr an. Bitte melde dich neu an.`, relogin: true };
     case "push_denied": return { sev: "bad", title: `Keine Schreibrechte`, text: `GitLab lässt dich in diesem Ordner nichts ändern. Frag die Person, die das Repo verwaltet.` };
@@ -482,7 +484,7 @@ function renderApp() {
     b.className = "nav" + (page === "folder" && folder === r.repo ? " on" : "");
     const n = pendingOf(r.repo).filter(sendable).length;
     const bad = (r.messages || []).some(m => describe(m).sev === "bad");
-    b.innerHTML = `<span class="ico"><span class="dot st-${r.status}"></span></span><span class="ellipsis">${esc(base(r.repo))}</span><span class="count ${bad ? "bad" : ""}">${bad ? "!" : n || ""}</span>`;
+    b.innerHTML = `<span class="ico"><span class="dot st-${r.status}"></span></span><span class="ellipsis">${esc(base(r.repo))}</span>${r.read_only && !bad ? '<span class="badge ro">nur lesen</span>' : `<span class="count ${bad ? "bad" : ""}">${bad ? "!" : n || ""}</span>`}`;
     b.title = r.repo;
     b.onclick = () => go("folder", r.repo);
     nf.appendChild(b);
@@ -574,6 +576,7 @@ function renderFolder() {
   $("fTime").textContent = r.time ? `zuletzt abgeglichen ${ago(r.time)}` : "";
   const p = pendingOf(r.repo), s = p.filter(sendable);
   $("fRO").classList.toggle("hidden", !r.read_only);
+  $("fROText").classList.toggle("hidden", !r.read_only);
   $("fPendingHead").textContent = r.read_only ? "Nur auf diesem Rechner" : "Noch nicht auf dem Server";
   $("fPush").disabled = !s.length;
   $("fPush").textContent = s.length ? `Jetzt senden (${s.length})` : "Jetzt senden";

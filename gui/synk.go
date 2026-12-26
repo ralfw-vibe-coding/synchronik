@@ -102,6 +102,7 @@ type RepoStatus struct {
 	Head     string    `json:"head,omitempty"`
 	Time     time.Time `json:"time"`
 	Messages []Message `json:"messages,omitempty"`
+	ReadOnly bool      `json:"read_only,omitempty"`
 }
 
 // Account is a GitLab login of the profile.
