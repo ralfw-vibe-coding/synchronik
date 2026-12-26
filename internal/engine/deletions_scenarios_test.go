@@ -179,11 +179,12 @@ func TestMissingGitDirNeverUsesParentRepo(t *testing.T) {
 		t.Fatal(err)
 	}
 	os.WriteFile(filepath.Join(inner, "x.txt"), []byte("x"), 0o644)
+	before, _ := parent.TryGit("log", "--oneline")
 	r := w.eng.Sync(context.Background(), inner)
 	if r.Status != state.Error || !hasMessage(r, MsgNotASynkFolder, "") {
 		t.Errorf("status %q %+v", r.Status, r.Messages)
 	}
-	if out, _ := parent.TryGit("log", "--oneline"); out != "" {
+	if out, _ := parent.TryGit("log", "--oneline"); out != before {
 		t.Errorf("parent repository got commits:\n%s", out)
 	}
 }

@@ -49,6 +49,9 @@ func TestAdd_WritesAttributesIntoEmptyRepo(t *testing.T) {
 	if got := a.Read(".gitattributes"); !strings.Contains(got, plan.AttributesBlock()) {
 		t.Fatalf(".gitattributes:\n%s", got)
 	}
+	if got := a.Git("ls-files"); got != ".gitattributes\n" {
+		t.Fatalf(".gitattributes not committed by add: %q", got)
+	}
 	png := strings.Repeat("\x89PNG bild ", 1000)
 	a.Write("bild.png", png)
 	a.Write("notiz.md", "text\n")

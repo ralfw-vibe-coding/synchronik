@@ -128,6 +128,10 @@ func (e Engine) syncLocked(ctx context.Context, dir, gitDir string, r state.Resu
 	if err := e.ensureLFS(ctx, dir, cfg); err != nil {
 		return fail(r, state.Error, MsgGitLFSMissing, "", err)
 	}
+	if err := e.ensureCredentialHelper(ctx, dir, cfg); err != nil {
+		return fail(r, state.Error, MsgGitError, "", err)
+	}
+	readOnly := cfg.get("synk.readonly") == "true"
 
 	synkDir := filepath.Join(gitDir, "synk")
 
@@ -146,8 +150,14 @@ func (e Engine) syncLocked(ctx context.Context, dir, gitDir string, r state.Resu
 	settings, settingsMsgs := e.sharedSettings(ctx, dir, startHead)
 	r.Messages = append(r.Messages, settingsMsgs...)
 
-	// 1. Commit local changes that have settled.
-	problems, err := e.commitLocal(ctx, dir, synkDir, stillDeferred, settings, deferredMsgs)
+	// 1. Commit local changes that have settled. A read-only folder never commits;
+	// its local changes stay in the folder and are reported (F14).
+	var problems []state.Message
+	if readOnly {
+		problems, err = e.readOnlyChanges(ctx, dir, stillDeferred)
+	} else {
+		problems, err = e.commitLocal(ctx, dir, synkDir, stillDeferred, settings, deferredMsgs)
+	}
 	if err != nil {
 		return fail(r, state.Error, MsgGitError, "", err)
 	}
@@ -155,7 +165,7 @@ func (e Engine) syncLocked(ctx context.Context, dir, gitDir string, r state.Resu
 
 	// 2.–4. Integrate with the server; retry when a push is rejected because someone was faster.
 	for attempt := 1; ; attempt++ {
-		act, res, done := e.integrate(ctx, dir, synkDir, branch, r)
+		act, res, done := e.integrate(ctx, dir, synkDir, branch, readOnly, r)
 		if done {
 			return res
 		}
@@ -165,7 +175,8 @@ func (e Engine) syncLocked(ctx context.Context, dir, gitDir string, r state.Resu
 		}
 		rejected, err := e.push(ctx, dir, branch)
 		if err != nil {
-			return fail(r, state.Offline, MsgServerUnreachable, "", err)
+			status, code := remoteFailure(err)
+			return e.withHead(ctx, dir, fail(r, status, code, "", err))
 		}
 		if !rejected {
 			break
@@ -198,7 +209,7 @@ func (e Engine) syncLocked(ctx context.Context, dir, gitDir string, r state.Resu
 	switch {
 	case len(created) > 0 || len(open) > 0:
 		r.Status = state.Conflict
-	case hasCode(r.Messages, MsgCaseCollision, MsgDeletionsHeld, MsgUpdateBlocked, MsgRepoSettingsInvalid) || hasProblemCode(problems):
+	case hasCode(r.Messages, MsgCaseCollision, MsgDeletionsHeld, MsgUpdateBlocked, MsgRepoSettingsInvalid, MsgReadOnlyLocalChanges) || hasProblemCode(problems):
 		r.Status = state.Problem
 	case hasCode(r.Messages, MsgUpdateDeferred, MsgWaitingForQuiet, MsgStaleSaveMerged):
 		r.Status = state.Pending
@@ -259,6 +270,24 @@ func foreignOperation(gitDir string) string {
 		}
 	}
 	return ""
+}
+
+// readOnlyChanges reports local changes in a read-only folder; they cannot be sent.
+func (e Engine) readOnlyChanges(ctx context.Context, dir string, deferred map[string]bool) ([]state.Message, error) {
+	out, err := e.run(ctx, dir, "status", "--porcelain=v1", "-z", "--untracked-files=all")
+	if err != nil {
+		return nil, err
+	}
+	n := 0
+	for _, c := range git.ParseStatusZ(out) {
+		if !deferred[c.Path] {
+			n++
+		}
+	}
+	if n == 0 {
+		return nil, nil
+	}
+	return []state.Message{{Code: MsgReadOnlyLocalChanges, Detail: strconv.Itoa(n)}}, nil
 }
 
 // commitLocal stages all acceptable local changes and commits them.
@@ -484,13 +513,15 @@ func (e Engine) stagedChanges(ctx context.Context, dir string) ([]git.NameStatus
 
 // integrate brings local and remote together (fetch, decide, fast-forward or merge).
 // done=true means the pass ends with res; otherwise act says whether a push is needed.
-func (e Engine) integrate(ctx context.Context, dir, synkDir, branch string, r state.Result) (act plan.Action, res state.Result, done bool) {
+// A read-only folder only fast-forwards: local commits are neither merged nor pushed.
+func (e Engine) integrate(ctx context.Context, dir, synkDir, branch string, readOnly bool, r state.Result) (act plan.Action, res state.Result, done bool) {
 	remoteRef := "refs/remotes/origin/" + branch
 	incomingRef := "refs/synk/incoming/" + branch
 
 	lsOut, err := e.run(ctx, dir, "ls-remote", "--heads", "origin", "refs/heads/"+branch)
 	if err != nil {
-		return 0, e.withHead(ctx, dir, fail(r, state.Offline, MsgServerUnreachable, "", err)), true
+		status, code := remoteFailure(err)
+		return 0, e.withHead(ctx, dir, fail(r, status, code, "", err)), true
 	}
 	serverHead := ""
 	if f := strings.Fields(lsOut); len(f) > 0 {
@@ -507,7 +538,8 @@ func (e Engine) integrate(ctx context.Context, dir, synkDir, branch string, r st
 	newRemote := oldRemote
 	if serverHead != "" && serverHead != oldRemote {
 		if _, err := e.run(ctx, dir, "fetch", "-q", "--no-tags", "--refmap=", "origin", "+refs/heads/"+branch+":"+incomingRef); err != nil {
-			return 0, e.withHead(ctx, dir, fail(r, state.Offline, MsgServerUnreachable, "", err)), true
+			status, code := remoteFailure(err)
+			return 0, e.withHead(ctx, dir, fail(r, status, code, "", err)), true
 		}
 		incoming, err := e.revParse(ctx, dir, incomingRef)
 		if err != nil {
@@ -554,6 +586,11 @@ func (e Engine) integrate(ctx context.Context, dir, synkDir, branch string, r st
 	}
 
 	act = plan.DecideIntegration(rel)
+	if readOnly && (act == plan.ActPush || act == plan.ActMerge) {
+		r.Status = state.Problem
+		r.Messages = append(r.Messages, state.Message{Code: MsgReadOnlyLocalCommits})
+		return act, e.withHead(ctx, dir, r), true
+	}
 	switch act {
 	case plan.ActHalt:
 		r.Status = state.HistoryRewritten
@@ -623,6 +660,9 @@ func (e Engine) push(ctx context.Context, dir, branch string) (rejected bool, er
 	var ge *git.Error
 	if errors.As(err, &ge) {
 		s := ge.Stderr
+		if plan.ClassifyRemoteError(s) != plan.RemoteUnreachable {
+			return false, err // no rights or no login: trying again does not help
+		}
 		if strings.Contains(s, "rejected") || strings.Contains(s, "non-fast-forward") || strings.Contains(s, "fetch first") {
 			return true, nil
 		}

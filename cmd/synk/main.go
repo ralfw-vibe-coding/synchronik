@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -14,6 +15,8 @@ import (
 	"synchronik/internal/config"
 	"synchronik/internal/engine"
 	"synchronik/internal/git"
+	"synchronik/internal/gitlab"
+	"synchronik/internal/keychain"
 	"synchronik/internal/plan"
 	"synchronik/internal/state"
 )
@@ -27,8 +30,16 @@ Usage:
   synk [--profile <name>] <command> [arguments]
 
 Commands:
+  login [--token-stdin] [<gitlab address>]
+              Log in to GitLab (default https://gitlab.com) with an access token
+              (scopes read_api, read_repository, write_repository). The token
+              goes into the system keychain, per profile.
+  logout [<gitlab address>]
+              Remove the login and its token from the profile.
   add [--full-history] [--user-name <name>] [--user-email <email>] <url> <folder>
-              Clone a repository into a new, empty folder and register it
+              Clone a repository into a new, empty folder and register it.
+              For GitLab addresses, log in first; author and access rights
+              (read-only or read-write) come from the GitLab account.
   sync [<folder>...]
               Run one sync pass for the given folders, or for all registered
               folders of the profile. Exit code 0 only if all are synced.
@@ -59,6 +70,8 @@ Commands:
               List deletions held back because too many files were deleted at
               once. --confirm commits them (the next sync sends them to the
               server), --revert restores the files.
+  credential get|store|erase
+              Git credential helper (used by git, not by people)
   version     Show synk and git versions and check requirements
   help        Show this help
 
@@ -69,6 +82,26 @@ Environment:
 
 func main() {
 	os.Exit(run(context.Background(), os.Args[1:], os.Stdout, os.Stderr))
+}
+
+// stdin is read by "login" and "credential"; tests replace it.
+var stdin io.Reader = os.Stdin
+
+// newGit returns the git runner. Git must never ask on the terminal or in a dialog: synk
+// runs unattended, and credentials come only from "synk credential" (architecture 7).
+func newGit() git.Git {
+	return git.Git{Env: []string{"GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS=", "GCM_INTERACTIVE=never"}}
+}
+
+func newEngine() engine.Engine {
+	e := engine.New(newGit(), version)
+	if exe, err := os.Executable(); err == nil {
+		if abs, err := filepath.EvalSymlinks(exe); err == nil {
+			exe = abs
+		}
+		e.Exe = exe
+	}
+	return e
 }
 
 // run is main without process globals, so it can be tested.
@@ -106,6 +139,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return cmdConflicts(ctx, *profile, fs.Args()[1:], stdout, stderr)
 	case "deletions":
 		return cmdDeletions(ctx, *profile, fs.Args()[1:], stdout, stderr)
+	case "login":
+		return cmdLogin(ctx, *profile, fs.Args()[1:], stdin, stdout, stderr)
+	case "logout":
+		return cmdLogout(*profile, fs.Args()[1:], stdout, stderr)
+	case "credential":
+		return cmdCredential(*profile, fs.Args()[1:], stdin, stdout, stderr)
 	case "version":
 		return cmdVersion(ctx, stdout, stderr)
 	case "help", "-h", "--help":
@@ -119,7 +158,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 
 func cmdVersion(ctx context.Context, stdout, stderr io.Writer) int {
 	fmt.Fprintf(stdout, "synk %s\n", version)
-	v, err := git.Git{}.Version(ctx)
+	v, err := newGit().Version(ctx)
 	if err != nil {
 		fmt.Fprintf(stderr, "git: not found or not working: %v\n", err)
 		return 1
@@ -160,10 +199,18 @@ func cmdAdd(ctx context.Context, profile string, args []string, stdout, stderr i
 			remote = abs
 		}
 	}
-	dir, err := engine.New(git.Git{}, version).Add(ctx, engine.AddOptions{
+	opts := engine.AddOptions{
 		Remote: remote, Dir: fs.Arg(1), Profile: profile,
 		UserName: *userName, UserEmail: *userEmail, FullHistory: *fullHistory,
-	})
+	}
+	if repo, ok := gitlab.ParseRepoURL(remote); ok {
+		if err := prepareGitLabAdd(ctx, profDir, profile, repo, &opts); err != nil {
+			fmt.Fprintf(stderr, "synk: %v\n", err)
+			return 1
+		}
+		remote = opts.Remote
+	}
+	dir, err := newEngine().Add(ctx, opts)
 	if err != nil {
 		fmt.Fprintf(stderr, "synk: add failed: %v\n", err)
 		return 1
@@ -177,8 +224,54 @@ func cmdAdd(ctx context.Context, profile string, args []string, stdout, stderr i
 		fmt.Fprintf(stderr, "synk: cloned to %s, but could not register it in profile %q: %v\n", dir, profile, err)
 		return 1
 	}
-	fmt.Fprintf(stdout, "added %s (profile %q)\n", dir, profile)
+	access := ""
+	if opts.ReadOnly {
+		access = ", read-only"
+	}
+	fmt.Fprintf(stdout, "added %s (profile %q%s)\n", dir, profile, access)
 	return 0
+}
+
+// prepareGitLabAdd checks login and access rights for a GitLab repository and completes
+// the options: user name in the URL, author from the account, read-only for roles that
+// may not push (F14).
+func prepareGitLabAdd(ctx context.Context, profDir, profile string, repo gitlab.Repo, o *engine.AddOptions) error {
+	cfg, err := config.Load(profDir)
+	if err != nil {
+		return err
+	}
+	a, ok := cfg.Account(repo.Base)
+	if !ok {
+		return fmt.Errorf("not logged in to %s in profile %q; run \"synk --profile %s login %s\" first", repo.Base, profile, profile, repo.Base)
+	}
+	if repo.Username != "" && repo.Username != a.Username {
+		return fmt.Errorf("the address names user %s, but profile %q is logged in as %s", repo.Username, profile, a.Username)
+	}
+	token, err := keychain.Get(profile, keychain.Account(a.Username, repo.Host))
+	if err != nil {
+		return fmt.Errorf("no token for %s in the keychain (%v); run \"synk --profile %s login %s\"", a.Username, err, profile, repo.Base)
+	}
+	level, err := newGitLab(repo.Base, token).ProjectAccess(ctx, repo.Project)
+	var ae *gitlab.Error
+	switch {
+	case errors.As(err, &ae) && ae.Status == 404:
+		return fmt.Errorf("%s does not exist, or %s has no access to it", repo.Project, a.Username)
+	case errors.As(err, &ae) && ae.Status == 401:
+		return fmt.Errorf("%s does not accept the token of %s any more; run \"synk --profile %s login %s\"", repo.Base, a.Username, profile, repo.Base)
+	case err != nil:
+		return fmt.Errorf("could not check access rights: %v", err)
+	case level < gitlab.Reporter:
+		return fmt.Errorf("%s may not read the files of %s (ask for the role Reporter or higher)", a.Username, repo.Project)
+	}
+	o.ReadOnly = level < gitlab.Developer
+	o.Remote = gitlab.WithUsername(o.Remote, a.Username)
+	if o.UserName == "" {
+		o.UserName = a.Name
+	}
+	if o.UserEmail == "" {
+		o.UserEmail = a.Email
+	}
+	return nil
 }
 
 // folders returns the folders given on the command line, or all folders of the profile.
@@ -199,7 +292,7 @@ func folders(profile string, args []string) ([]string, error) {
 		dirs = append(dirs, r.Path)
 	}
 	if len(dirs) == 0 {
-		return nil, fmt.Errorf("no folders registered in profile %q; use \"synk add\"", profile)
+		return nil, fmt.Errorf("no folders registered in profile %q (looked in %s); use \"synk add\", or set SYNK_HOME if the profile lives elsewhere", profile, filepath.Join(profDir, "config.json"))
 	}
 	return dirs, nil
 }
@@ -214,7 +307,7 @@ func cmdSync(ctx context.Context, profile string, args []string, stdout, stderr 
 		fmt.Fprintf(stderr, "synk: %v\n", err)
 		return 1
 	}
-	eng := engine.New(git.Git{}, version)
+	eng := newEngine()
 	code := 0
 	for _, d := range dirs {
 		abs, err := filepath.Abs(d)
@@ -236,7 +329,7 @@ func cmdConflicts(ctx context.Context, profile string, args []string, stdout, st
 		fmt.Fprintf(stderr, "synk: %v\n", err)
 		return 1
 	}
-	eng := engine.New(git.Git{}, version)
+	eng := newEngine()
 	code := 0
 	for _, d := range dirs {
 		abs, err := filepath.Abs(d)
@@ -293,7 +386,7 @@ func cmdDeletions(ctx context.Context, profile string, args []string, stdout, st
 		fmt.Fprintf(stderr, "synk: %v\n", err)
 		return 1
 	}
-	eng := engine.New(git.Git{}, version)
+	eng := newEngine()
 	code := 0
 	for _, d := range dirs {
 		abs, err := filepath.Abs(d)
@@ -396,7 +489,7 @@ func cmdStatus(ctx context.Context, profile string, args []string, stdout, stder
 		fmt.Fprintf(stderr, "synk: %v\n", err)
 		return 1
 	}
-	eng := engine.New(git.Git{}, version)
+	eng := newEngine()
 	out := statusOutput{Profile: profile, Watching: watching(profile)}
 	for _, d := range dirs {
 		abs, err := filepath.Abs(d)
@@ -448,7 +541,7 @@ func cmdPause(ctx context.Context, profile string, pause bool, args []string, st
 		fmt.Fprintf(stderr, "synk: %v\n", err)
 		return 1
 	}
-	eng := engine.New(git.Git{}, version)
+	eng := newEngine()
 	code := 0
 	for _, d := range dirs {
 		abs, err := filepath.Abs(d)
@@ -513,7 +606,7 @@ func profileDir(profile string) (string, error) {
 }
 
 func checkGit(ctx context.Context) error {
-	v, err := git.Git{}.Version(ctx)
+	v, err := newGit().Version(ctx)
 	if err != nil {
 		return fmt.Errorf("git not found or not working: %v", err)
 	}

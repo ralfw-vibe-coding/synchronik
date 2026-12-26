@@ -56,7 +56,7 @@ Die Spalte **MVP** zeigt, was in die erste Version gehört (siehe Abschnitt 6).
 
 | Nr. | Anforderung | MVP |
 |---|---|---|
-| F1 | **Konten:** Anmeldung bei GitLab im Client per Device-Flow. Der Client sieht nie ein Passwort. Zugangsdaten liegen im Schlüsselbund (Mac) bzw. in der Anmeldeinformationsverwaltung (Windows). | ja (ein Konto, eine GitLab-Instanz) |
+| F1 | **Konten:** Anmeldung bei GitLab im Client per Device-Flow. Der Client sieht nie ein Passwort. Zugangsdaten liegen im Schlüsselbund (Mac) bzw. in der Anmeldeinformationsverwaltung (Windows). | ja (ein Konto, eine GitLab-Instanz). Zuerst Anmeldung per Access-Token (`synk login`), Device-Flow folgt |
 | F2 | **Mehrere Konten/Instanzen** gleichzeitig | später |
 | F3 | **Repos hinzufügen** per URL | ja |
 | F4 | **Repos auswählen** aus der Gruppenstruktur des Kontos (Gruppenbaum) | später (GUI) |

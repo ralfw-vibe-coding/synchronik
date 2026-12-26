@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"synchronik/internal/engine"
-	"synchronik/internal/git"
 	"synchronik/internal/plan"
 	"synchronik/internal/state"
 )
@@ -54,7 +53,7 @@ func cmdWatch(ctx context.Context, profile string, args []string, stdout, stderr
 	defer cancel()
 	passCtx := context.WithoutCancel(ctx)
 
-	eng := engine.New(git.Git{}, version)
+	eng := newEngine()
 	next := map[string]time.Time{}
 	last := map[string]state.Result{}
 	fmt.Fprintf(stdout, "%s watching profile %q (Ctrl-C to stop)\n", time.Now().Format("15:04:05"), profile)

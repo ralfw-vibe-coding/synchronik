@@ -20,6 +20,9 @@ type AddOptions struct {
 	// FullHistory clones all versions of the non-LFS files (F31). Default is a partial
 	// clone that loads old versions only when needed (N2).
 	FullHistory bool
+	// ReadOnly marks a folder of an account that may only read (F14): synk never commits
+	// there and does not add its .gitattributes.
+	ReadOnly bool
 }
 
 // Add clones a repository into a folder and prepares it for synchronization.
@@ -46,12 +49,16 @@ func (e Engine) Add(ctx context.Context, o AddOptions) (string, error) {
 	if !o.FullHistory {
 		args = append(args, "--filter=blob:none")
 	}
+	args = append(e.credentialArgs(o.Remote, o.Profile), args...)
 	if _, err := e.run(ctx, "", append(args, "--", o.Remote, dir)...); err != nil {
 		return "", err
 	}
 
 	settings := append(repoSettings(), lfsSettings()...)
 	settings = append(settings, [2]string{"synk.profile", o.Profile})
+	if o.ReadOnly {
+		settings = append(settings, [2]string{"synk.readOnly", "true"})
+	}
 	if o.UserName != "" {
 		settings = append(settings, [2]string{"user.name", o.UserName})
 	}
@@ -68,6 +75,9 @@ func (e Engine) Add(ctx context.Context, o AddOptions) (string, error) {
 		return "", err
 	}
 	if err := e.ensureLFS(ctx, dir, cfg); err != nil {
+		return "", err
+	}
+	if err := e.ensureCredentialHelper(ctx, dir, cfg); err != nil {
 		return "", err
 	}
 
@@ -90,15 +100,39 @@ func (e Engine) Add(ctx context.Context, o AddOptions) (string, error) {
 			return "", err
 		}
 	}
-	if err := writeAttributes(dir); err != nil {
-		return "", err
-	}
 	markPruned(filepath.Join(dir, ".git", "synk"))
-
 	if err := e.writeExcludes(ctx, dir); err != nil {
 		return "", err
 	}
+	if !o.ReadOnly {
+		if err := e.addAttributes(ctx, dir, strings.TrimSpace(branch)); err != nil {
+			return "", err
+		}
+	}
 	return dir, nil
+}
+
+// addAttributes writes the managed LFS block into .gitattributes and, if that changed the
+// file, commits and pushes it right away: before anyone adds files, and before several
+// new members commit the same change at once. If the push fails (offline, someone was
+// faster), the next sync pass sends or merges the commit as usual.
+func (e Engine) addAttributes(ctx context.Context, dir, branch string) error {
+	if err := writeAttributes(dir); err != nil {
+		return err
+	}
+	out, err := e.run(ctx, dir, "status", "--porcelain", "--", ".gitattributes")
+	if err != nil || strings.TrimSpace(out) == "" {
+		return err
+	}
+	if _, err := e.run(ctx, dir, "add", "--", ".gitattributes"); err != nil {
+		return err
+	}
+	msg := plan.CommitMessage("synk: set up .gitattributes", plan.KindChanges, e.Host, e.Version)
+	if _, err := e.runIn(ctx, dir, msg, "commit", "-q", "--no-verify", "-F", "-"); err != nil {
+		return err
+	}
+	_, _ = e.run(ctx, dir, "push", "-q", "origin", "HEAD:refs/heads/"+branch)
+	return nil
 }
 
 func (e Engine) writeExcludes(ctx context.Context, dir string) error {

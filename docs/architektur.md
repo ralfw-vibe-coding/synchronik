@@ -5,18 +5,26 @@ Stand: 2026-12-24. Anforderungen: [spezifikation.md](spezifikation.md).
 ## 1. Grundaufbau
 
 ```
-┌──────────────────────┐
-│ GUI (später)         │  Symbol in Menüleiste/Taskleiste, Assistenten, Zeitleiste
-└─────────┬────────────┘
-          │ ruft CLI auf / liest status --json  (später ggf. lokale IPC)
-┌─────────▼────────────┐
-│ synk (Go)         │  Sync-Engine: die gesamte Logik
-└─────────┬────────────┘
-          │ startet Prozesse
-┌─────────▼────────────┐
-│ git, git-lfs         │  echtes Git, keine Bibliothek
-└──────────────────────┘
+┌───────────────────────┐
+│ Synchronik GUI        │  Menüleiste/Taskleiste, Assistenten, Zeitleiste (später)
+└──────────┬────────────┘
+           │ ruft synk auf, liest JSON (status --json, pending --json, repos --json, …)
+┌──────────▼────────────┐        ┌──────────────────────┐
+│ synk (CLI, Go)        │───────►│ Schlüsselbund des OS │  Tokens, pro Profil
+│ die gesamte Logik     │        └──────────────────────┘
+└───┬──────────────┬────┘
+    │ startet      │ HTTPS: GitLab-API
+    │ Prozesse     │ (Anmeldung, Repo-Liste, Rollen)
+┌───▼──────────┐   │
+│ git, git-lfs │   │
+└───┬──────────┘   │
+    │ HTTPS: Daten; die Zugangsdaten holt git über „synk credential“
+┌───▼──────────────▼────┐
+│ GitLab (Server)       │
+└───────────────────────┘
 ```
+
+Die GUI kennt weder git noch die GitLab-API und sieht nie ein Token. Auch die Anmeldung steckt in synk: `synk login` startet die OAuth-Anmeldung und öffnet den Browser, die GUI zeigt nur an, dass im Browser bestätigt werden muss.
 
 **L1 – Die Engine ist das Produkt.** Die gesamte Logik steckt im CLI `synk`. Die GUI zeigt nur an und löst Befehle aus. Alles, was die GUI kann, geht auch per Kommandozeile.
 
@@ -104,8 +112,8 @@ internal/plan/        reine Entscheidungslogik (Filter, Karenzzeit, Löschschwel
 internal/names/       Prüfung der Dateinamen (rein)
 internal/git/         einziger Zugang zu git und git-lfs
 internal/fsx/         Dateisystem, Überwachung, offene Dateien (plattformspezifisch: *_darwin.go, *_windows.go)
-internal/gitlab/      API und Device-Flow
-internal/creds/       Schlüsselbund und Credential-Helper
+internal/gitlab/      API (Nutzer, Token-Scopes, Zugriffsrechte), später Device-Flow
+internal/keychain/    Schlüsselbund (go-keyring); der Credential-Helper selbst ist `synk credential` in cmd/synk
 internal/config/      Konfiguration
 internal/state/       Statusdatei und Sperre
 ```
@@ -122,7 +130,8 @@ Diese Einstellungen setzt `synk add` lokal im Repo und prüft sie bei jedem Durc
 | `core.quotepath` | `false` | Umlaute in Git-Ausgaben lesbar |
 | `core.ignorecase` | `true` | Groß/Klein wie im Dateisystem |
 | `http.sslBackend` | `schannel` (nur Windows) | Firmenzertifikate aus dem Systemspeicher |
-| `credential.helper` | `synk credential` | Zugangsdaten aus dem Schlüsselbund |
+| `credential.helper` | zwei Einträge: leer, dann `!'<pfad zu synk>' --profile '<profil>' credential` (nur bei http(s)-Remotes) | Zugangsdaten aus dem Schlüsselbund. Der leere Eintrag schaltet Helfer aus System- und globaler Konfiguration ab (z. B. `osxkeychain`, Git Credential Manager), damit kein fremdes Konto benutzt wird und kein Dialog erscheint |
+| `synk.readOnly` | `true` bei Rolle Reporter | Nur-Lese-Ordner (F14), von `add` über die API ermittelt |
 | `user.name` / `user.email` | aus dem GitLab-Konto | Autor der Commits |
 | `pull.*`, `rebase.*` | nicht genutzt | synk führt selbst zusammen |
 | `fetch.prune` | `true` | aufräumen |
@@ -332,6 +341,15 @@ Einstellungen, die für alle Beteiligten gleich gelten sollen, stehen in der Dat
 - **Konfiguration** pro Profil in `config.json`: Konto, Liste der Repos mit Ordner und Einstellungen (Karenzzeit, Abrufintervall, Schwellen, Pause).
 - **Anmelden mehrerer Test-Nutzer:** Beim Device-Flow bestätigt der Nutzer im Browser. Ist der Browser noch als Peter angemeldet, würde Paul versehentlich als Peter autorisiert. Deshalb für jeden weiteren Nutzer ein privates Browserfenster verwenden, oder für Tests persönliche Access-Tokens (`synk login --token`).
 - **Zugangsdaten** nur im Schlüsselbund des Systems, nie in Dateien, Protokollen oder Argumenten von Prozessen.
+- **Umsetzung Anmeldung (Schritt 9):**
+  - `synk login [--token-stdin] [<gitlab-adresse>]` (Standard `https://gitlab.com`) liest ein Access-Token verdeckt vom Terminal oder aus der Standardeingabe, prüft es über die API (`/user`, `/personal_access_tokens/self`: Scopes `read_api`, `read_repository`, `write_repository` oder `api`) und legt es im Schlüsselbund ab: Dienst `synk/<profil>`, Eintrag `<benutzername>@<host>`. In `config.json` stehen nur Adresse, Benutzername, Anzeigename und Commit-E-Mail. Ein Konto pro Instanz und Profil; mehrere Personen auf einem Rechner nutzen mehrere Profile (A19). `synk logout` entfernt beides.
+  - Anmeldung per Device-Flow folgt (9b), sobald die OAuth-Anwendung registriert ist. Persönliche Tokens bleiben für Tests und Profis.
+  - `synk credential get` beantwortet git das Credential-Protokoll: Für `protocol`/`host` des Profilkontos (und passenden Benutzernamen aus der URL) gibt es Benutzername und Token aus. Für alles andere schweigt es, git scheitert dann ohne Rückfrage. `store`/`erase` werden ignoriert, synk verwaltet seine Tokens selbst. Das gilt auch für git-lfs.
+  - Alle git-Aufrufe von synk laufen mit `GIT_TERMINAL_PROMPT=0`, leerem `GIT_ASKPASS`/`SSH_ASKPASS` und `GCM_INTERACTIVE=never`: synk läuft unbeaufsichtigt und darf nie auf eine Eingabe warten.
+  - `synk add <https-url> <ordner>` verlangt eine Anmeldung für die Instanz, fragt die Rolle im Projekt ab (Projekt- oder Gruppenrolle, das Maximum) und setzt den Benutzernamen in die URL. Autor der Commits ist das GitLab-Konto; die Namen in Konfliktkopien kommen damit aus GitLab. `clone` läuft schon mit dem Credential-Helper (`-c credential.helper=…`). Der Durchlauf prüft die Einstellung bei jedem Lauf.
+- **Nur-Lese-Ordner (F14, A12):** Rolle unter Developer → `synk.readOnly=true`. synk committet dort nie und schreibt keine `.gitattributes`. Lokale Änderungen bleiben im Ordner und werden als `read_only_local_changes` (Problem) gemeldet. Eingehende Änderungen kommen weiter an; lokal geänderte Dateien werden dabei wie geöffnete Dateien zurückgestellt (6.3). Lokale Commits (z. B. von Hand) werden weder zusammengeführt noch gepusht: `read_only_local_commits` (Problem). Ändert sich die Rolle, den Ordner neu hinzufügen (später: Prüfung bei jedem Login).
+- **`.gitattributes` beim Hinzufügen:** Ändert `add` die `.gitattributes` (leeres Repo, neue LFS-Regeln), committet und pusht es sie sofort, bevor Dateien dazukommen. Sonst würden mehrere neue Mitglieder dieselbe Änderung gleichzeitig committen. Scheitert der Push, übernimmt der nächste Durchlauf.
+- **Fehler beim Server-Zugriff** werden aus der Ausgabe von git klassifiziert (`plan.ClassifyRemoteError`): `server_unreachable` → Status `offline`, später erneut versuchen. `auth_failed` (Token falsch, abgelaufen, fehlt) und `push_denied` (Rolle, geschützter Zweig) → Status `problem`, der Nutzer muss handeln. `push_denied` wird vor „rejected“ geprüft und nicht wiederholt.
 - **Sprache:** Die CLI-Schnittstelle ist englisch (Befehle, Optionen, Hilfetexte, Textausgabe). Übersetzt wird erst in der GUI (DE/EN).
 - **Meldungen** im Status sind strukturiert: ein stabiler Code und Parameter (`{"code": "invalid_filename", "path": "...", "reason": "forbidden_char"}`). Die Codes sind Teil der Schnittstelle zur GUI und werden nur rückwärtskompatibel geändert. Die Textausgabe des CLI erzeugt daraus englische Sätze.
 - **Protokoll** pro Repo als Datei mit Rotation, technisch und auf Englisch, getrennt von den Meldungen. Umsetzung: `.git/synk/synk.log`. Eine Zeile mit Zeit, Status und Stand plus die Meldungen, nur wenn sich das Ergebnis gegenüber dem letzten Durchlauf ändert. Ab 1 MB wird sie zu `synk.log.1` (eine ältere Datei bleibt).
@@ -342,7 +360,7 @@ Einstellungen, die für alle Beteiligten gleich gelten sollen, stehen in der Dat
 ## 8. Abhängigkeiten
 
 - Go-Standardbibliothek, so weit wie möglich.
-- `go-keyring` (Schlüsselbund), ohne cgo. `fsnotify` ist vorerst nicht nötig (siehe Umsetzung von `watch` in Abschnitt 2).
+- `github.com/zalando/go-keyring` (Schlüsselbund), ohne cgo: unter macOS über `/usr/bin/security`, unter Windows über die Anmeldeinformationsverwaltung (`danieljoos/wincred`), unter Linux über Secret Service (`godbus/dbus`). `golang.org/x/term` für die verdeckte Token-Eingabe. `fsnotify` ist vorerst nicht nötig (siehe Umsetzung von `watch` in Abschnitt 2).
 - `golang.org/x/text` (Unicode-Normalisierung und Groß/Klein-Faltung für Dateinamen) und `golang.org/x/sys` (erweiterte Dateiattribute, z. B. `lastuseddate` unter macOS). Beide vom Go-Team, ohne cgo.
 - **`CGO_ENABLED=0`**, damit das Programm für alle Plattformen von einem Rechner aus gebaut werden kann.
 - Jede weitere Abhängigkeit braucht einen Grund.

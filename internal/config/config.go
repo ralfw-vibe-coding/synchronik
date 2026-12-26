@@ -18,9 +18,52 @@ type Repo struct {
 	Remote string `json:"remote"` // remote URL
 }
 
+// Account is a GitLab login of the profile. The token is in the system keychain, never
+// here (architecture 7).
+type Account struct {
+	URL      string `json:"url"`      // instance, e.g. https://gitlab.com
+	Username string `json:"username"` // GitLab user name
+	Name     string `json:"name"`     // display name, author of commits
+	Email    string `json:"email"`    // commit email
+}
+
 // Config is the configuration of one profile.
 type Config struct {
-	Repos []Repo `json:"repos"`
+	Accounts []Account `json:"accounts,omitempty"`
+	Repos    []Repo    `json:"repos"`
+}
+
+// SetAccount adds or replaces the account for an instance (one per instance and profile;
+// several people on one computer use several profiles, A19).
+func (c *Config) SetAccount(a Account) {
+	for i := range c.Accounts {
+		if c.Accounts[i].URL == a.URL {
+			c.Accounts[i] = a
+			return
+		}
+	}
+	c.Accounts = append(c.Accounts, a)
+}
+
+// Account returns the account for an instance URL.
+func (c *Config) Account(url string) (Account, bool) {
+	for _, a := range c.Accounts {
+		if a.URL == url {
+			return a, true
+		}
+	}
+	return Account{}, false
+}
+
+// RemoveAccount removes the account for an instance URL.
+func (c *Config) RemoveAccount(url string) (Account, bool) {
+	for i, a := range c.Accounts {
+		if a.URL == url {
+			c.Accounts = append(c.Accounts[:i], c.Accounts[i+1:]...)
+			return a, true
+		}
+	}
+	return Account{}, false
 }
 
 // BaseDir returns synk's configuration base directory.

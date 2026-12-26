@@ -12,7 +12,6 @@ import (
 
 	"synchronik/internal/config"
 	"synchronik/internal/engine"
-	"synchronik/internal/git"
 	"synchronik/internal/state"
 )
 
@@ -29,7 +28,7 @@ func cmdPending(ctx context.Context, profile string, args []string, stdout, stde
 		fmt.Fprintf(stderr, "synk: %v\n", err)
 		return 1
 	}
-	eng := engine.New(git.Git{}, version)
+	eng := newEngine()
 	type repoPending struct {
 		Repo  string               `json:"repo"`
 		Files []engine.PendingFile `json:"files"`
@@ -130,7 +129,7 @@ func cmdPush(ctx context.Context, profile string, args []string, stdout, stderr 
 			}
 		}
 	}
-	eng := engine.New(git.Git{}, version)
+	eng := newEngine()
 	code := 0
 	for _, repo := range order {
 		paths := targets[repo]

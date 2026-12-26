@@ -18,6 +18,9 @@ type Engine struct {
 	Git     git.Git
 	Version string // synk version, written into commit trailers
 	Host    string // short host name, written into commit trailers
+	// Exe is the path of the synk executable. If set, git gets the credentials for
+	// http(s) remotes from "synk credential" (architecture 7); tests leave it empty.
+	Exe string
 
 	sendNow *pathSet // paths that skip the quiet time in this pass (synk push)
 }
