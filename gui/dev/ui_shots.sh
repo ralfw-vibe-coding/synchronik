@@ -11,6 +11,7 @@ shot() { "$B" --headless --disable-gpu --hide-scrollbars --window-size="$2" --vi
 shot overview 900,700 "?view=main"
 shot activity 900,700 "?view=main#activity"
 shot folder 900,700 "?view=main#folder=%2FUsers%2Fanna%2FSynchronik%2FKunden%20mit%20einem%20sehr%20langen%20Ordnernamen"
+shot readonly 900,700 "?view=main#folder=%2FUsers%2Fanna%2FSynchronik%2FGesch%C3%A4ftsf%C3%BChrung"
 shot pick 900,620 "?view=main#pick"
 shot login 900,620 "?view=main#login"
 shot narrow 640,700 "?view=main"

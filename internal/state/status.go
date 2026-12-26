@@ -37,6 +37,7 @@ type Result struct {
 	Time     time.Time `json:"time"`
 	Head     string    `json:"head,omitempty"`
 	Messages []Message `json:"messages,omitempty"`
+	ReadOnly bool      `json:"read_only,omitempty"` // the account may only read (F14); set by Status, not stored
 }
 
 // Save writes the result to dir/status.json.

@@ -257,6 +257,11 @@ func (e Engine) withHead(ctx context.Context, dir string, r state.Result) state.
 }
 
 func fail(r state.Result, status, code, path string, err error) state.Result {
+	if git.IsIndexLocked(err) { // another program is working in the folder (L9)
+		r.Status = state.Busy
+		r.Messages = append(r.Messages, state.Message{Code: MsgForeignOperation, Detail: "index.lock"})
+		return r
+	}
 	r.Status = status
 	r.Messages = append(r.Messages, state.Message{Code: code, Path: path, Detail: err.Error()})
 	return r
@@ -325,6 +330,23 @@ func (e Engine) commitLocal(ctx context.Context, dir, synkDir string, deferred m
 		if m.Code == MsgConflictCopyCreated && contains(sel.Stage, m.Detail) && !contains(ready, m.Detail) {
 			ready = append(ready, m.Detail) // synk made it from a finished save: no need to wait
 			waiting--
+		}
+	}
+
+	// A moved file goes together with its deletion, as one rename (plan.PairMoves).
+	if pairs, err := e.moves(ctx, dir, sel.Stage, tracked); err != nil {
+		return msgs, err
+	} else if len(pairs) > 0 {
+		var delta int
+		ready, delta = plan.ApplyMoves(ready, pairs)
+		waiting += delta
+		for _, deleted := range pairs {
+			delete(stamps, deleted)
+		}
+		for added := range pairs {
+			if !contains(ready, added) {
+				delete(stamps, added)
+			}
 		}
 	}
 
@@ -404,6 +426,58 @@ func (e Engine) commitLocal(ctx context.Context, dir, synkDir string, deferred m
 		return msgs, nil
 	}
 	return msgs, e.commitDeletions(ctx, dir, deleted)
+}
+
+// moves finds moved files among the paths to stage: deleted tracked files and new files
+// with the same content. Returns new path -> deleted path.
+func (e Engine) moves(ctx context.Context, dir string, paths, tracked []string) (map[string]string, error) {
+	isTracked := map[string]bool{}
+	for _, p := range tracked {
+		isTracked[p] = true
+	}
+	var gone, fresh []string
+	for _, p := range paths {
+		fi, err := os.Lstat(abs(dir, p))
+		switch {
+		case err != nil && isTracked[p]:
+			gone = append(gone, p)
+		case err == nil && fi.Mode().IsRegular() && !isTracked[p] && !strings.ContainsAny(p, "\n\r"):
+			fresh = append(fresh, p)
+		}
+	}
+	if len(gone) == 0 || len(fresh) == 0 {
+		return nil, nil
+	}
+	// Content of the deleted files: their entries in the index (as committed).
+	isGone := map[string]bool{}
+	for _, p := range gone {
+		isGone[p] = true
+	}
+	out, err := e.run(ctx, dir, "ls-files", "-s", "-z")
+	if err != nil {
+		return nil, err
+	}
+	deleted := map[string]string{}
+	for _, rec := range strings.Split(out, "\x00") {
+		meta, path, ok := strings.Cut(rec, "\t")
+		if f := strings.Fields(meta); ok && isGone[path] && len(f) == 3 && f[2] == "0" {
+			deleted[path] = f[1]
+		}
+	}
+	// Content of the new files as git would store it (with filters, e.g. the LFS pointer).
+	out, err = e.runIn(ctx, dir, strings.Join(fresh, "\n")+"\n", "hash-object", "--stdin-paths")
+	if err != nil {
+		return nil, err
+	}
+	oids := strings.Fields(out)
+	if len(oids) != len(fresh) {
+		return nil, nil
+	}
+	added := map[string]string{}
+	for i, p := range fresh {
+		added[p] = oids[i]
+	}
+	return plan.PairMoves(deleted, added), nil
 }
 
 // commitDeletions commits the removal of the given (missing) files in a commit of their own.

@@ -43,6 +43,12 @@ func ExitCode(err error) int {
 	return -1
 }
 
+// IsIndexLocked reports whether git failed because another process holds .git/index.lock.
+func IsIndexLocked(err error) bool {
+	var ge *Error
+	return errors.As(err, &ge) && strings.Contains(ge.Stderr, "index.lock': File exists")
+}
+
 func (g Git) bin() string {
 	if g.Bin == "" {
 		return "git"

@@ -8,6 +8,7 @@ import (
 	"os"
 	"runtime"
 	"strings"
+	"time"
 	"unicode/utf16"
 
 	"synchronik/internal/git"
@@ -42,11 +43,30 @@ func shortHost() string {
 }
 
 func (e Engine) run(ctx context.Context, dir string, args ...string) (string, error) {
-	return e.Git.Run(ctx, dir, args...)
+	return e.runIn(ctx, dir, "", args...)
 }
 
+// lockWait is how long a git command waits for another process's index lock (L9): other
+// tools (editors, git clients, "synk pending") hold it only for moments.
+var lockWait = 3 * time.Second
+
 func (e Engine) runIn(ctx context.Context, dir string, stdin string, args ...string) (string, error) {
-	return e.Git.RunInput(ctx, dir, []byte(stdin), args...)
+	var in []byte
+	if stdin != "" {
+		in = []byte(stdin)
+	}
+	deadline := time.Now().Add(lockWait)
+	for {
+		out, err := e.Git.RunInput(ctx, dir, in, args...)
+		if err == nil || !git.IsIndexLocked(err) || time.Now().After(deadline) {
+			return out, err
+		}
+		select {
+		case <-ctx.Done():
+			return out, err
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
 }
 
 // revParse returns the commit id of ref, or "" if it does not exist.

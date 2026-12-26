@@ -6,6 +6,7 @@
 #   tray-template.png  menu bar icon: black on transparent, macOS tints it (light/dark)
 #   tray.png           notification area icon (Windows): the colored icon, small
 #   ../frontend/icon.png  96 px icon for the app's pages
+#   ../frontend/mark.png  96 px drawing without background (sidebar bar)
 set -euo pipefail
 DIR="$(cd "$(dirname "$0")" && pwd)"
 SRC="$DIR/git-cloud-icon-gold.svg"
@@ -35,6 +36,11 @@ sips -s format png "$TMP/tray.svg" --out "$TMP/tray-big.png" >/dev/null
 sips -z 44 44 "$TMP/tray-big.png" --out "$OUT/tray-template.png" >/dev/null
 
 sips -z 64 64 "$OUT/appicon.png" --out "$OUT/tray.png" >/dev/null
+
+# The drawing alone (black on transparent) for the yellow bar of the sidebar.
+grep -v '<rect ' "$SRC" | sed 's/viewBox="0 0 1024 1024"/viewBox="-10.5 -12.5 1045 1045"/' >"$TMP/mark.svg"
+sips -s format png "$TMP/mark.svg" --out "$TMP/mark-big.png" >/dev/null
+sips -z 96 96 "$TMP/mark-big.png" --out "$(dirname "$DIR")/frontend/mark.png" >/dev/null
 
 # Small icon for the app's own pages (sidebar, menu bar panel).
 sips -z 96 96 "$OUT/appicon.png" --out "$(dirname "$DIR")/frontend/icon.png" >/dev/null

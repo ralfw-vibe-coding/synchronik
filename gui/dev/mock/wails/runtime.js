@@ -3,14 +3,16 @@ const now = Date.now(), H = 3600000, R = "/Users/anna/Synchronik/";
 const ago = ms => new Date(now - ms).toISOString();
 const st = { profile: "anna", watching: true, accounts: [{ url: "https://gitlab.com", username: "anna.berger", name: "Anna Berger" }],
   repos: [
-    { repo: R + "synk-test", status: "synced", head: "a", time: ago(40000) },
+    { repo: R + "synk-test", status: "error", head: "a", time: ago(40000), messages: [{ code: "git_error", detail: "git --literal-pathspecs add -A --pathspec-from-file=- --pathspec-file-nul: exit 128: fatal: something went wrong in /Users/anna/Synchronik/synk-test" }] },
     { repo: R + "Kunden mit einem sehr langen Ordnernamen", status: "pending", head: "b", time: ago(300000), messages: [{ code: "waiting_for_quiet_time", detail: "2" }] },
     { repo: R + "Marketing", status: "conflict", head: "c", time: ago(900000), messages: [{ code: "conflict_copy_open", path: "Flyer Herbst (Konflikt Anna 2026-12-26).indd", detail: "Flyer Herbst.indd" }] },
     { repo: R + "Buchhaltung", status: "problem", head: "d", time: ago(90000), messages: [{ code: "deletions_held", detail: "84" }] },
+    { repo: R + "Geschäftsführung", status: "synced", head: "e", time: ago(60000), read_only: true, messages: [{ code: "read_only_local_changes", detail: "1" }] },
   ] };
 const pend = [
   { repo: st.repos[1].repo, path: "Angebote/2026/Angebot Müller GmbH – überarbeitete Fassung mit langem Namen.docx", state: "waiting", ready_at: new Date(now + 100000).toISOString() },
   { repo: st.repos[1].repo, path: "Notizen.txt", state: "ready" },
+  { repo: st.repos[4].repo, path: "Protokoll.docx", state: "blocked", reason: "read_only_local_changes" },
 ];
 const log = [
   { repo: R + "Kunden mit einem sehr langen Ordnernamen", commit: "1", time: ago(0.05 * H), author: "Anna Berger", kind: "changes", subject: "synk: 1 modified", pushed: false, files: [{ change: "modified", path: "Angebote/Angebot Müller.docx" }], files_total: 1 },
@@ -34,3 +36,4 @@ export const Call = { ByName: async (m, ...a) => {
   return k in answers ? structuredClone(answers[k]) : null;
 } };
 export const Events = { On: () => {} };
+export const Clipboard = { SetText: async () => {} };

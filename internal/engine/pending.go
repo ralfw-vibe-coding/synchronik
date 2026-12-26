@@ -57,7 +57,7 @@ func (e Engine) Pending(ctx context.Context, dir string) ([]PendingFile, error) 
 			deferred[d.Path] = true
 		}
 	}
-	out, err := e.run(ctx, dir, "status", "--porcelain=v1", "-z", "--untracked-files=all")
+	out, err := e.run(ctx, dir, "--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=all")
 	if err != nil {
 		return nil, err
 	}
@@ -125,6 +125,11 @@ func (e Engine) Pending(ctx context.Context, dir string) ([]PendingFile, error) 
 			if p != "" {
 				list = append(list, PendingFile{Path: p, State: PendingUnpushed})
 			}
+		}
+	}
+	if cfg.get("synk.readOnly") == "true" { // F14: nothing here will ever be sent
+		for i := range list {
+			list[i].State, list[i].ReadyAt, list[i].Reason = PendingBlocked, time.Time{}, MsgReadOnlyLocalChanges
 		}
 	}
 	sort.SliceStable(list, func(i, j int) bool { return list[i].Path < list[j].Path })

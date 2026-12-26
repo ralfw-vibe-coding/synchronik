@@ -29,28 +29,31 @@ func (e Engine) Log(ctx context.Context, dir string, o LogOptions) ([]plan.Activ
 	if head == "" { // empty repository
 		return []plan.ActivityEntry{}, nil
 	}
-	// Ordinary commits, and separately the merges that created conflicted copies, each
-	// limited, so that the limit counts only entries that are shown.
+	// git's own order (a merge before its parents, also within the same second). Plain
+	// merges are dropped afterwards, so ask for more commits until the limit is filled.
 	base := []string{"log", "-z", "--name-status", "-M100%", "--no-color", "--format=" + plan.ActivityLogFormat}
-	if o.Limit > 0 {
-		base = append(base, "-n", strconv.Itoa(o.Limit))
-	}
 	if !o.Since.IsZero() {
 		base = append(base, "--since="+o.Since.Format(time.RFC3339))
 	}
-	var lists [][]plan.ActivityEntry
-	for _, which := range [][]string{
-		{"--no-merges"},
-		{"--merges", "--grep=^Synk-Kind: " + plan.KindConflict + "$"},
-	} {
-		args := append(append(append([]string{}, base...), which...), "HEAD", "--")
-		out, err := e.run(ctx, dir, args...)
+	var entries []plan.ActivityEntry
+	for n := o.Limit; ; n *= 2 {
+		args := append([]string{}, base...)
+		if o.Limit > 0 {
+			args = append(args, "-n", strconv.Itoa(n))
+		}
+		out, err := e.run(ctx, dir, append(args, "HEAD", "--")...)
 		if err != nil {
 			return nil, err
 		}
-		lists = append(lists, plan.ParseActivity(out))
+		entries = plan.ParseActivity(out)
+		commits := strings.Count(out, "\x1e")
+		if o.Limit <= 0 || len(entries) >= o.Limit || commits < n {
+			break
+		}
 	}
-	entries := plan.MergeActivity(lists, o.Limit)
+	if o.Limit > 0 && len(entries) > o.Limit {
+		entries = entries[:o.Limit]
+	}
 
 	unpushed := map[string]bool{}
 	upstream := ""

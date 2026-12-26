@@ -117,3 +117,26 @@ func TestPushDenied_IsAProblemNotOffline(t *testing.T) {
 		t.Fatalf("messages %+v", r.Messages)
 	}
 }
+
+// In a read-only folder, local changes are never "waiting" or "ready" (nothing to send),
+// and the status says the folder is read-only, so the GUI can disable sending.
+func TestF14_ReadOnlyPendingIsBlocked(t *testing.T) {
+	w := newWorld(t)
+	w.add("anna")
+	d := w.addReadOnly("dwalin")
+	d.Git("config", "synk.quietTime", "1h")
+	d.Write("notiz.txt", "dwalin\n")
+	files, err := w.eng.Pending(context.Background(), d.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 1 || files[0].State != PendingBlocked || files[0].Reason != MsgReadOnlyLocalChanges || !files[0].ReadyAt.IsZero() {
+		t.Errorf("pending %+v", files)
+	}
+	if r := w.eng.Status(context.Background(), d.Dir); !r.ReadOnly {
+		t.Error("status does not say read-only")
+	}
+	if r := w.eng.Status(context.Background(), w.env.Dir("anna")); r.ReadOnly {
+		t.Error("anna's folder reported read-only")
+	}
+}

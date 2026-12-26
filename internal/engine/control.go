@@ -48,6 +48,7 @@ func (e Engine) Status(ctx context.Context, dir string) state.Result {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return fail(r, state.Error, MsgGitError, "", err)
 	}
+	r.ReadOnly = e.configGet(ctx, dir, "synk.readOnly") == "true"
 	if e.configGet(ctx, dir, "synk.paused") == "true" && r.Status != state.Paused {
 		r.Status = state.Paused
 		r.Messages = []state.Message{{Code: MsgPausedByUser}}

@@ -9,6 +9,7 @@
      (button, select, text field) is --h (24 px) high. */
   :root {
     --u: 12px; --h: 24px;
+    --brand: #E5B637; --brandText: #1d1d1f;
     --bg: #f5f5f7; --side: #ececef; --sideSel: #dcdee4; --panel: #fff; --line: #e3e3e8; --lineStrong: #cfd1d8; --text: #1d1d1f; --muted: #6e6e73;
     --field: rgba(120,120,128,.08);
     --accent: #2f6fde; --accentSoft: rgba(47,111,222,.18); --ok: #2e9d5b; --wait: #c98a12; --bad: #d1453b; --info: #6b5bd6;
@@ -71,6 +72,11 @@
   .badge.soon { color: var(--muted); font-size: 10px; }
   .err { color: var(--bad); font-size: 12px; line-height: 18px; margin-top: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
   .err:empty { display: none; }
+  /* texts people may want to copy */
+  .card p, .err, .hint, .code, .pop .msg, pre.details, #fPath { -webkit-user-select: text; user-select: text; cursor: text; }
+  details.tech { margin-top: 12px; }
+  details.tech summary { cursor: pointer; color: var(--muted); font-size: 12px; line-height: 24px; }
+  pre.details { margin: 6px 0 0; padding: 12px; background: var(--field); border-radius: 6px; font: 12px/18px ui-monospace, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 216px; overflow-y: auto; }
 
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-bottom: 12px; }
   .card.attn-bad { box-shadow: inset 3px 0 0 var(--bad); } .card.attn-warn { box-shadow: inset 3px 0 0 var(--wait); } .card.attn-info { box-shadow: inset 3px 0 0 var(--info); }
@@ -81,7 +87,7 @@
   /* main window: sidebar (18 units) + content */
   .app { display: grid; grid-template-columns: 216px 1fr; height: 100vh; }
   .side { background: var(--side); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 12px; overflow: hidden; }
-  .side .brand { display: flex; align-items: center; gap: 12px; height: 36px; margin-bottom: 12px; font-weight: 650; font-size: 15px; }
+  .side .brand { display: flex; align-items: center; gap: 6px; height: 48px; margin: -12px -12px 12px; padding: 0 12px; background: var(--brand); color: var(--brandText); font-weight: 650; font-size: 15px; }
   .side .brand img { width: 24px; height: 24px; }
   .side nav { overflow-y: auto; flex: 1; margin: 0 -6px; }
   .side h4 { margin: 24px 6px 0; font-size: 11px; line-height: 24px; text-transform: uppercase; color: var(--muted); letter-spacing: .05em; font-weight: 600; }
@@ -217,7 +223,7 @@
 <!-- ============ main window ============ -->
 <div id="app" class="app hidden">
   <aside class="side">
-    <div class="brand"><img src="/icon.png" alt="">Synchronik</div>
+    <div class="brand"><img src="/mark.png" alt="">Synchronik</div>
     <nav>
       <button class="nav" data-page="overview"><span class="ico">⌂</span>Übersicht<span class="count" id="navAttn"></span></button>
       <button class="nav" data-page="activity"><span class="ico">◷</span>Aktivität</button>
@@ -261,7 +267,7 @@
         <button class="btn" id="fFinder">Im Finder zeigen</button>
       </div>
       <div class="card">
-        <div class="row"><span class="dot" id="fDot"></span><b id="fState" class="grow"></b><span class="muted small" id="fTime"></span></div>
+        <div class="row"><span class="dot" id="fDot"></span><b id="fState"></b><span class="badge ro hidden" id="fRO" title="Du darfst hier nur lesen: Änderungen kommen an, eigene werden nicht gesendet.">Nur lesen</span><span class="grow"></span><span class="muted small" id="fTime"></span></div>
         <div class="actions">
           <button class="btn" id="fSync">Jetzt abgleichen</button>
           <button class="btn primary" id="fPush" disabled>Jetzt senden</button>
@@ -315,10 +321,11 @@
   setTimeout(() => { if (!document.body.dataset.ready) fatal("Die Oberfläche konnte nicht starten."); }, 5000);
 </script>
 <script type="module">
-import { Call, Events } from "/wails/runtime.js";
+import { Call, Events, Clipboard } from "/wails/runtime.js";
 const call = (m, ...a) => Call.ByName("main.Synk." + m, ...a);
 const $ = id => document.getElementById(id);
 const isMain = new URLSearchParams(location.search).get("view") === "main";
+const copy = t => (Clipboard && Clipboard.SetText ? Clipboard.SetText(t) : navigator.clipboard.writeText(t));
 const errText = e => String(e && e.message || e).replace(/^synk: /, "");
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const base = p => p.split(/[\\/]/).pop();
@@ -355,7 +362,8 @@ function describe(m) {
     case "case_collision": return { sev: "warn", title: `Namen unterscheiden sich nur in Groß-/Kleinschreibung`, text: d };
     case "modified_file_kept": return { sev: "info", title: `Gelöschte Datei behalten: ${base(p)}`, text: `Sie wurde anderswo gelöscht, hier aber geändert. Deine Fassung bleibt erhalten.` };
     case "foreign_git_operation": case "locked": return { sev: "quiet", title: `Anderes Programm arbeitet im Ordner` };
-    default: return { sev: "warn", title: m.code.replace(/_/g, " "), text: [p, d].filter(Boolean).join(" – ") };
+    case "git_error": return { sev: "warn", title: `Technischer Fehler`, text: `Ein Git-Befehl ist gescheitert. Synchronik versucht es beim nächsten Abgleich erneut. Bleibt der Fehler, schick die Details an deinen Admin.`, details: [p, d].filter(Boolean).join("\n") };
+    default: return { sev: "warn", title: `Unbekannte Meldung (${m.code})`, text: `Synchronik meldet etwas, das diese Version der App noch nicht erklären kann.`, details: [m.code, p, d].filter(Boolean).join("\n") };
   }
 }
 
@@ -385,7 +393,8 @@ document.body.dataset.ready = "1";
 function short(dir) { return defaults && defaults.home && dir.startsWith(defaults.home + "/") ? "~" + dir.slice(defaults.home.length) : dir; }
 const account = () => (st.accounts || [])[0];
 const pendingOf = repo => pend.filter(f => f.repo === repo);
-const sendable = f => ["waiting", "ready", "unpushed"].includes(f.state);
+const readOnly = repo => !!st.repos.find(r => r.repo === repo)?.read_only;
+const sendable = f => !readOnly(f.repo) && ["waiting", "ready", "unpushed"].includes(f.state);
 
 async function load() {
   defaults = defaults || await call("Defaults");
@@ -421,7 +430,7 @@ function renderPop() {
     for (const r of st.repos) {
       const el = document.createElement("div");
       const n = pendingOf(r.repo).filter(sendable).length;
-      el.innerHTML = `<div class="item" title="Doppelklick: im Finder zeigen"><span class="dot st-${r.status}"></span><span class="grow ellipsis">${esc(base(r.repo))}</span><span class="muted small">${r.status === "pending" && n ? plural(n, "Datei wartet", "Dateien warten") : esc(words[r.status] || r.status)}</span></div>`;
+      el.innerHTML = `<div class="item" title="Doppelklick: im Finder zeigen"><span class="dot st-${r.status}"></span><span class="grow ellipsis">${esc(base(r.repo))}</span><span class="muted small">${r.status === "pending" && n ? plural(n, "Datei wartet", "Dateien warten") : esc(words[r.status] || r.status)}${r.read_only ? " · nur lesen" : ""}</span></div>`;
       for (const m of r.messages || []) {
         const d = describe(m);
         if (d.sev === "bad" || d.sev === "warn") el.insertAdjacentHTML("beforeend", `<div class="msg">${esc(d.title)}</div>`);
@@ -501,6 +510,17 @@ function attnCard(r, m, withFolder) {
   if (d.open) btn("Im Finder zeigen", () => call("OpenFolder", (r.repo + "/" + d.open).replace(/\/[^/]*$/, "")));
   if (d.deletions) { btn("Löschen bestätigen", () => call("Deletions", r.repo, "confirm")); btn("Dateien wiederherstellen", () => call("Deletions", r.repo, "revert")); }
   if (d.relogin) btn("Neu anmelden", async () => startLogin(), "primary");
+  if (d.details) {
+    const det = document.createElement("details");
+    det.className = "tech";
+    det.innerHTML = `<summary>Details</summary><pre class="details"></pre>`;
+    det.querySelector("pre").textContent = d.details;
+    el.insertBefore(det, act);
+    const c = document.createElement("button");
+    c.className = "btn"; c.textContent = "Details kopieren";
+    c.onclick = async () => { await copy(d.details); c.textContent = "Kopiert ✓"; setTimeout(() => c.textContent = "Details kopieren", 1500); };
+    act.appendChild(c);
+  }
   if (!act.children.length) act.remove();
   return el;
 }
@@ -525,9 +545,9 @@ function renderOverview() {
     const p = pendingOf(r.repo), s = p.filter(sendable);
     const tr = document.createElement("tr");
     tr.className = "click";
-    tr.innerHTML = `<td><b class="ellipsis" style="display:block">${esc(base(r.repo))}</b><div class="muted small ellipsis">${esc(short(r.repo))}</div></td>
+    tr.innerHTML = `<td><div class="row"><b class="ellipsis">${esc(base(r.repo))}</b>${r.read_only ? '<span class="badge ro">Nur lesen</span>' : ""}</div><div class="muted small ellipsis">${esc(short(r.repo))}</div></td>
       <td><div class="row"><span class="dot st-${r.status}"></span><span class="ellipsis">${esc(words[r.status] || r.status)}</span></div><div class="muted small">${esc(ago(r.time))}</div></td>
-      <td class="ellipsis">${s.length ? plural(s.length, "Datei", "Dateien") : '<span class="muted">–</span>'}</td>
+      <td class="ellipsis">${s.length ? plural(s.length, "Datei", "Dateien") : r.read_only && p.length ? `<span class="muted" title="Nur Lesezugriff: wird nicht gesendet">${plural(p.length, "Datei", "Dateien")} nur hier</span>` : '<span class="muted">–</span>'}</td>
       <td class="wide-only" style="text-align:right"><button class="btn">Im Finder</button></td>`;
     tr.onclick = () => go("folder", r.repo);
     tr.querySelector("button").onclick = e => { e.stopPropagation(); call("OpenFolder", r.repo); };
@@ -553,8 +573,12 @@ function renderFolder() {
   $("fState").textContent = words[r.status] || r.status;
   $("fTime").textContent = r.time ? `zuletzt abgeglichen ${ago(r.time)}` : "";
   const p = pendingOf(r.repo), s = p.filter(sendable);
+  $("fRO").classList.toggle("hidden", !r.read_only);
   $("fPush").disabled = !s.length;
   $("fPush").textContent = s.length ? `Jetzt senden (${s.length})` : "Jetzt senden";
+  $("fPush").title = r.read_only ? "Nur Lesezugriff: aus diesem Ordner wird nichts gesendet." : s.length ? "" : "Nichts zu senden.";
+  $("fSync").disabled = r.status === "paused";
+  $("fSync").title = r.status === "paused" ? "Der Ordner ist pausiert." : "";
   $("fPause").textContent = r.status === "paused" ? "Fortsetzen" : "Pausieren";
 
   const box = $("fAttn");
@@ -562,10 +586,10 @@ function renderFolder() {
   for (const m of r.messages || []) if (describe(m).sev !== "quiet" || m.code === "server_unreachable") box.appendChild(attnCard(r, m, false));
 
   const pe = $("fPending");
-  if (!p.length) pe.innerHTML = `<p class="muted">Alles ist auf dem Server.</p>`;
+  if (!p.length) pe.innerHTML = `<p class="muted">${r.read_only ? "Keine lokalen Änderungen." : "Alles ist auf dem Server."}</p>`;
   else {
     pe.innerHTML = `<table class="card"><tr><th>Datei</th><th style="width:42%">Stand</th></tr>${p.map(f =>
-      `<tr><td class="ellipsis" title="${esc(f.path)}">${esc(f.path)}</td><td class="muted small">${esc(pendingWords[f.state] || f.state)}${f.state === "waiting" && f.ready_at ? " · " + until(f.ready_at) : ""}</td></tr>`).join("")}</table>`;
+      `<tr><td class="ellipsis" title="${esc(f.path)}">${esc(f.path)}</td><td class="muted small">${esc(r.read_only && f.state === "blocked" ? "wird nicht gesendet (nur Lesezugriff)" : pendingWords[f.state] || f.state)}${f.state === "waiting" && f.ready_at ? " · " + until(f.ready_at) : ""}</td></tr>`).join("")}</table>`;
   }
 }
 const folderAction = (fn, label) => async e => {
@@ -793,7 +817,7 @@ Events.On("login:code", e => {
   }
 });
 $("cancelLogin").onclick = () => call("CancelLogin");
-$("copyLink").onclick = () => navigator.clipboard && navigator.clipboard.writeText(loginLink);
+$("copyLink").onclick = () => copy(loginLink);
 
 // ---------- choose repositories ----------
 async function startPick() {

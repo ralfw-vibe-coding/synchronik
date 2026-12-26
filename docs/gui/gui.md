@@ -73,6 +73,7 @@ Beides, in einem Bildschirm:
 ## Gestaltungsregeln (Prototyp)
 
 - **Raster 12 × 12 px:** Größen, Abstände und Innenabstände sind Vielfache von 12 px (`--u`). Nur Fließtext nutzt halbe Schritte (Zeilenhöhe 18 px). Zeilen in Tabellen und Listen sind 36 px hoch, die Seitenleiste ist 216 px breit (168 px in schmalen Fenstern), Avatare 24 px.
+- **Nur Mögliches ist bedienbar:** Was in einem Ordner gerade nicht geht, ist ausgegraut (mit Tooltip, warum): „Jetzt senden“ in Nur-Lese-Ordnern (`read_only` aus `synk status`) und ohne sendbare Dateien, „Jetzt abgleichen“ in pausierten Ordnern. Nur-Lese-Ordner tragen das Abzeichen „Nur lesen“. Ihre lokalen Änderungen meldet `synk pending` als `blocked` und zählen nirgends als „zu senden“.
 - **Eine Größe für alle Bedienelemente:** Buttons, Auswahllisten und Eingabefelder sind 24 px hoch, Innenabstand 12 px, Radius 6 px. Es gibt keine kleinen oder großen Varianten, nur die Rollen normal, primär (eine pro Bereich) und Gefahr. Ein gesperrter primärer Button sieht neutral aus, nicht blass blau.
 - **Dezente Felder:** Eingabefelder ohne Rand, mit leichter grauer Füllung; Auswahllisten flach mit dünnem Rand und eigenem Pfeil statt des System-Aussehens. Fokus: blauer Rand mit weichem Schein.
 - **Prüfen ohne App:** `gui/dev/ui_shots.sh` zeigt die Seiten mit Beispieldaten im Browser (WebKit-naher Headless-Browser) und legt Bildschirmfotos in `/tmp/ui_*.png` ab. Die Seiten lassen sich über die Adresse öffnen (`#activity`, `#pick`, `#login`, `#folder=<pfad>`).
