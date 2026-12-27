@@ -70,6 +70,7 @@
   .badge.big { font-size: 13px; line-height: 24px; padding: 0 12px; border-radius: 12px; font-weight: 600; flex: none; }
   .badge.warn { background: var(--warnSoft); color: var(--warnText); }
   .badge.err { background: var(--badSoft); color: var(--badText); }
+  .badge.ok { background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok); }
   .badge.soon { color: var(--muted); font-size: 10px; }
   .err { color: var(--bad); font-size: 12px; line-height: 18px; margin-top: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
   .err:empty { display: none; }
@@ -130,6 +131,24 @@
   .setrow > label, .setrow > .lbl { font-weight: 550; }
   .setrow .hint { grid-column: 2; margin: 0; font-size: 12px; line-height: 18px; color: var(--muted); }
   .setrow select { justify-self: start; }
+  .minw0 { min-width: 0; }
+
+  /* versions */
+  .vgrid { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.4fr); gap: 12px; align-items: start; }
+  @media (max-width: 860px) { .vgrid { grid-template-columns: minmax(0, 1fr); } }
+  .vfiles { padding: 6px 0; max-height: calc(100vh - 216px); overflow: auto; }
+  .vfile { display: flex; gap: 6px; align-items: baseline; padding: 3px 12px; font-size: 12px; line-height: 18px; cursor: pointer; }
+  .vfile:hover { background: rgba(127,127,127,.06); } .vfile.on { background: var(--chip); }
+  .vfile .n { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: none; max-width: 70%; }
+  .vfile .d { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .vfile.gone .n { text-decoration: line-through; color: var(--muted); }
+  .vfiles .note { padding: 6px 12px; font-size: 12px; line-height: 18px; color: var(--muted); }
+  .vlist h4 { margin: 0; font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
+  .vrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); font-size: 12px; line-height: 18px; }
+  .vrow:first-of-type { border-top: 0; }
+  .vrow .who { color: var(--muted); }
+  .vrow .actions { margin: 0; gap: 6px; flex-wrap: nowrap; }
+  .vrow .actions .btn { padding: 0 9px; }
   .setrow + .setrow { border-top: 1px solid var(--line); }
   @media (max-width: 720px) { .setrow { grid-template-columns: 1fr; } .setrow .hint { grid-column: 1; } }
 
@@ -284,7 +303,7 @@
       <button class="nav" data-page="notes"><span class="ico">◉</span>Benachrichtigungen<span class="count" id="navNotes"></span></button>
       <button class="nav" data-page="activity"><span class="ico">◷</span>Aktivität</button>
       <button class="nav dim" data-page="soon-history"><span class="ico">⑂</span>Verlauf<span class="count"><span class="badge soon">bald</span></span></button>
-      <button class="nav dim" data-page="soon-files"><span class="ico">▤</span>Versionen<span class="count"><span class="badge soon">bald</span></span></button>
+      <button class="nav" data-page="versions"><span class="ico">▤</span>Versionen</button>
       <h4>Ordner</h4>
       <div id="navFolders"></div>
       <button class="nav dim" id="navAdd"><span class="ico">＋</span>Ordner hinzufügen</button>
@@ -360,6 +379,22 @@
       <div class="err" id="aErr"></div>
     </section>
 
+    <!-- versions: earlier versions of a file, restore one (also of deleted files) -->
+    <section id="p-versions" class="hidden">
+      <h2>Versionen</h2>
+      <p class="sub">Frühere Versionen ansehen und wiederherstellen. Nichts geht dabei verloren: Die bisherige Version bleibt in der Liste.</p>
+      <div class="filters">
+        <select id="vFolder"></select>
+        <input type="search" id="vSearch" placeholder="Datei suchen …" spellcheck="false">
+        <label class="row small"><input type="checkbox" id="vDeleted"> <span>Nur gelöschte Dateien</span></label>
+      </div>
+      <div class="vgrid mt-1">
+        <div class="card vfiles" id="vFiles"></div>
+        <div class="card vlist" id="vList"></div>
+      </div>
+      <div class="err" id="vErr"></div>
+    </section>
+
     <!-- notifications: what happened that the user should know; read one by one or all -->
     <section id="p-notes" class="hidden">
       <div class="pagehead">
@@ -397,10 +432,16 @@
       <div class="card">
         <div class="setrow"><label for="sLang">Sprache</label><select id="sLang"><option value="de">Deutsch</option><option value="en">English</option></select>
           <p class="hint">Sprache dieser App auf diesem Rechner.</p></div>
+        <div class="setrow"><span class="lbl">Mit dem Rechner starten</span>
+          <label class="row small"><input type="checkbox" id="sAutostart"> <span>Synchronik beim Anmelden starten</span></label>
+          <p class="hint" id="sAutostartHint">Synchronik synchronisiert dann gleich im Hintergrund, ohne ein Fenster zu öffnen.</p></div>
+        <div class="setrow"><span class="lbl">Ablageort für neue Ordner</span>
+          <span class="row minw0"><span class="ellipsis" id="sBase"></span><button class="btn" id="sBaseChange">Ändern …</button></span>
+          <p class="hint">Bereits eingerichtete Ordner bleiben, wo sie sind.</p></div>
+        <div class="err" id="sAppErr"></div>
       </div>
       <h3>Konto</h3>
       <div class="card"><div class="row wrap-row"><p class="grow" id="sAccount"></p><button class="btn" id="sLogout">Abmelden</button></div></div>
-      <p class="muted small mt-1">Mit dem Rechner starten und Ablageort für neue Ordner folgen.</p>
     </section>
 
     <!-- coming soon -->
@@ -488,6 +529,12 @@ const EN = {
   "hinzufügen": "add files", "ändern": "change files", "löschen": "delete files",
   "Konflikte und Probleme meldet Synchronik immer.": "Synchronik always reports conflicts and problems.",
   "Sprache": "Language", "Sprache dieser App auf diesem Rechner.": "Language of this app on this computer.",
+  "Frühere Versionen ansehen und wiederherstellen. Nichts geht dabei verloren: Die bisherige Version bleibt in der Liste.": "View and restore earlier versions. Nothing gets lost: the version you replace stays in the list.",
+  "Datei suchen …": "Search file …", "Nur gelöschte Dateien": "Deleted files only",
+  "Mit dem Rechner starten": "Start with the computer", "Synchronik beim Anmelden starten": "Start Synchronik when I log in",
+  "Synchronik synchronisiert dann gleich im Hintergrund, ohne ein Fenster zu öffnen.": "Synchronik then syncs in the background right away, without opening a window.",
+  "Ablageort für neue Ordner": "Location for new folders", "Ändern …": "Change…",
+  "Bereits eingerichtete Ordner bleiben, wo sie sind.": "Folders already set up stay where they are.",
   "Konto": "Account",
   "Mit dem Rechner starten und Ablageort für neue Ordner folgen.": "Starting with the computer and a location for new folders will follow.",
   "Kommt in einem der nächsten Schritte.": "Coming in one of the next steps.",
@@ -682,10 +729,11 @@ function renderApp() {
   $("accHost").textContent = a ? new URL(a.url).host : "";
   $("logoutBtn").textContent = a ? L("Abmelden", "Sign out") : L("Anmelden", "Sign in");
 
-  for (const s of ["overview", "folder", "activity", "notes", "settings", "soon"]) $("p-" + s).classList.toggle("hidden", !(page === s || (s === "soon" && page.startsWith("soon-"))));
+  for (const s of ["overview", "folder", "activity", "notes", "settings", "versions", "soon"]) $("p-" + s).classList.toggle("hidden", !(page === s || (s === "soon" && page.startsWith("soon-"))));
   if (page === "overview") renderOverview();
   else if (page === "folder") { renderFolder(); loadActivity(); }
   else if (page === "activity") { fillActivityFilters(); loadActivity(); }
+  else if (page === "versions") renderVersions();
   else if (page === "notes") renderNotes();
   else if (page === "settings") renderSettings();
   else renderSoon();
@@ -1009,6 +1057,123 @@ const soon = en ? {
   "soon-files": ["Versionen", "Frühere Versionen von Dateien ansehen und wiederherstellen – über einen Verzeichnisbaum oder einen Zeitschieber wie bei Time Machine."],
   "soon-settings": ["Einstellungen", "Karenzzeit, Abrufintervall und mehr – für alle Ordner oder für einzelne."],
 };
+// ---------- versions ----------
+// The page keeps its own state and rebuilds only when that changes, so the regular
+// refresh does not reset scrolling or the selection.
+const vs = { folder: "", files: null, file: "", versions: null, token: 0, key: "", note: "", busy: "" };
+const vChange = v => ({
+  added: L("angelegt", "created"), modified: L("geändert", "changed"), deleted: L("gelöscht", "deleted"),
+  renamed: v.from ? L(`umbenannt (vorher ${base(v.from)})`, `renamed (was ${base(v.from)})`) : L("umbenannt", "renamed"),
+}[v.change] || v.change);
+function showVersions(repo, file) { vs.folder = repo; vs.files = null; vs.file = file || ""; vs.versions = null; vs.note = ""; go("versions"); }
+async function loadFiles() {
+  const t = ++vs.token, f = vs.folder;
+  $("vErr").textContent = "";
+  try { const l = await call("Files", f); if (t === vs.token) vs.files = (typeof l === "string" ? JSON.parse(l) : l) || { files: [], deleted: [] }; }
+  catch (x) { if (t === vs.token) { vs.files = { files: [], deleted: [] }; $("vErr").textContent = errText(x); } }
+  renderVersions();
+}
+async function loadVersions() {
+  const t = ++vs.token, f = vs.folder, file = vs.file;
+  try { const l = await call("Versions", f, file); if (t === vs.token) vs.versions = asList(l); }
+  catch (x) { if (t === vs.token) { vs.versions = []; $("vErr").textContent = errText(x); } }
+  renderVersions();
+}
+function renderVersions() {
+  if (!st.repos.some(r => r.repo === vs.folder)) { vs.folder = st.repos.length ? st.repos[0].repo : ""; vs.files = null; vs.file = ""; vs.versions = null; }
+  const sel = $("vFolder");
+  const optKey = st.repos.map(r => r.repo).join("|");
+  if (sel.dataset.key !== optKey) {
+    sel.innerHTML = "";
+    for (const r of st.repos) sel.add(new Option(base(r.repo), r.repo));
+    sel.dataset.key = optKey;
+  }
+  sel.value = vs.folder;
+  if (!vs.folder) { $("vFiles").innerHTML = `<div class="note">${L("Noch keine Ordner.", "No folders yet.")}</div>`; $("vList").innerHTML = ""; return; }
+  if (vs.files === null) { $("vFiles").innerHTML = `<div class="note">${L("Lade …", "Loading …")}</div>`; vs.key = ""; loadFiles(); return; }
+  if (vs.file && vs.versions === null) { vs.versions = []; vs.loading = true; loadVersions().then(() => { vs.loading = false; vs.key = ""; renderVersions(); }); }
+  const key = JSON.stringify([vs.folder, vs.files, vs.file, vs.versions, vs.loading, vs.note, vs.busy, $("vSearch").value, $("vDeleted").checked, lang]);
+  if (key === vs.key) return;
+  vs.key = key;
+
+  // files
+  const q = $("vSearch").value.trim().toLowerCase();
+  const onlyDeleted = $("vDeleted").checked;
+  const all = (onlyDeleted ? [] : vs.files.files.filter(p => !hidden(p)).map(p => ({ path: p })))
+    .concat(vs.files.deleted.map(d => ({ ...d, gone: true })))
+    .filter(f => !q || f.path.toLowerCase().includes(q))
+    .sort((a, b) => a.path.localeCompare(b.path, loc));
+  const box = $("vFiles");
+  box.innerHTML = "";
+  const max = 300;
+  for (const f of all.slice(0, max)) {
+    const row = document.createElement("div");
+    row.className = "vfile" + (f.gone ? " gone" : "") + (f.path === vs.file ? " on" : "");
+    const dir = f.path.includes("/") ? f.path.slice(0, f.path.lastIndexOf("/")) : "";
+    row.innerHTML = `<span class="n"></span><span class="d"></span>`;
+    row.querySelector(".n").textContent = base(f.path);
+    row.querySelector(".d").textContent = f.gone ? L(`gelöscht ${whenShort(f.time)}${dir ? " · " + dir : ""}`, `deleted ${whenShort(f.time)}${dir ? " · " + dir : ""}`) : dir;
+    row.title = f.path;
+    row.onclick = () => { vs.file = f.path; vs.versions = null; vs.note = ""; renderVersions(); };
+    box.appendChild(row);
+  }
+  if (!all.length) box.innerHTML = `<div class="note">${q ? L("Keine Datei passt zur Suche.", "No file matches the search.") : onlyDeleted ? L("Keine gelöschten Dateien.", "No deleted files.") : L("Der Ordner ist leer.", "The folder is empty.")}</div>`;
+  else if (all.length > max) box.insertAdjacentHTML("beforeend", `<div class="note">${L(`… und ${all.length - max} weitere. Suche verfeinern.`, `… and ${all.length - max} more. Refine the search.`)}</div>`);
+
+  // versions of the chosen file
+  const list = $("vList");
+  if (!vs.file) { list.innerHTML = `<p class="muted small">${L("Wähle links eine Datei.", "Choose a file on the left.")}</p>`; return; }
+  list.innerHTML = `<h4></h4><p class="muted small"></p><div class="vrows"></div><p class="small mt-1 hidden" id="vNote"></p>`;
+  list.querySelector("h4").textContent = base(vs.file);
+  list.querySelector("p").textContent = vs.file.includes("/") ? vs.file.slice(0, vs.file.lastIndexOf("/")) : base(vs.folder);
+  if (vs.note) { $("vNote").textContent = vs.note; $("vNote").classList.remove("hidden"); }
+  const rows = list.querySelector(".vrows");
+  if (vs.loading) { rows.innerHTML = `<p class="muted small">${L("Lade Versionen …", "Loading versions …")}</p>`; return; }
+  if (!vs.versions.length) { rows.innerHTML = `<p class="muted small">${L("Keine früheren Versionen.", "No earlier versions.")}</p>`; return; }
+  const ro = (st.repos.find(r => r.repo === vs.folder) || {}).read_only;
+  for (const v of vs.versions) {
+    const row = document.createElement("div");
+    row.className = "vrow";
+    const restorable = v.change !== "deleted" && v.blob;
+    row.innerHTML = `<div><div><b>${esc(whenCompact(v.time))}</b>${v.current ? ` <span class="badge ok">${L("aktuell", "current")}</span>` : ""}</div><div class="who">${esc(vChange(v))} · ${esc(v.author || L("unbekannt", "unknown"))}</div></div><div class="actions"></div>`;
+    const act = row.querySelector(".actions");
+    if (restorable) {
+      const o = document.createElement("button");
+      o.className = "btn"; o.textContent = L("Öffnen", "Open");
+      o.title = L("Diese Version ansehen (als Kopie, schreibgeschützt)", "Look at this version (as a read-only copy)");
+      o.onclick = async () => { o.disabled = true; $("vErr").textContent = ""; try { await call("OpenVersion", vs.folder, vs.file, v.commit, v.time); } catch (x) { $("vErr").textContent = errText(x); } o.disabled = false; };
+      act.appendChild(o);
+      if (!v.current) {
+        const r = document.createElement("button");
+        r.className = "btn primary";
+        r.textContent = vs.busy === v.commit ? L("Stelle her …", "Restoring …") : L("Wiederherstellen", "Restore");
+        r.disabled = ro || !!vs.busy;
+        if (ro) r.title = L("Nur lesen: Wiederherstellen ist in diesem Ordner nicht möglich.", "Read only: restoring is not possible in this folder.");
+        r.onclick = () => restoreVersion(v);
+        act.appendChild(r);
+      }
+    }
+    rows.appendChild(row);
+  }
+}
+const whenCompact = t => t ? new Date(t).toLocaleString(loc, { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : L("unbekannt", "unknown");
+const whenShort = t => t ? new Date(t).toLocaleDateString(loc, { day: "numeric", month: "short", year: "numeric" }) : "";
+async function restoreVersion(v) {
+  vs.busy = v.commit; vs.note = ""; $("vErr").textContent = "";
+  renderVersions();
+  try {
+    await call("RestoreVersion", vs.folder, vs.file, v.commit);
+    vs.note = L(`Die Version vom ${whenText(v.time)} ist wiederhergestellt und wird gesendet. Die bisherige Version steht weiter in der Liste.`,
+      `The version of ${whenText(v.time)} is restored and being sent. The previous version stays in the list.`);
+    vs.files = null; vs.versions = null; // reload: a deleted file is back, the list has a new version
+  } catch (x) { $("vErr").textContent = errText(x); }
+  vs.busy = "";
+  renderVersions();
+}
+$("vFolder").onchange = () => { vs.folder = $("vFolder").value; vs.files = null; vs.file = ""; vs.versions = null; vs.note = ""; renderVersions(); };
+$("vSearch").oninput = () => renderVersions();
+$("vDeleted").onchange = () => renderVersions();
+
 // ---------- icons (Lucide, ISC license) ----------
 const icons_ = {
   wrench: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>',
@@ -1194,13 +1359,14 @@ $("nAllRead").onclick = () => ignore([]);
 $("nUnreadOnly").onchange = () => renderNotes();
 
 // ---------- settings ----------
-const sets = { list: null, folder: "", token: 0 };
+const sets = { list: null, folder: "", token: 0, app: null };
 const quietChoices = en ? [["0s", "none"], ["30s", "30 seconds"], ["1m0s", "1 minute"], ["2m0s", "2 minutes"], ["5m0s", "5 minutes"], ["10m0s", "10 minutes"], ["30m0s", "30 minutes"]] : [["0s", "keine"], ["30s", "30 Sekunden"], ["1m0s", "1 Minute"], ["2m0s", "2 Minuten"], ["5m0s", "5 Minuten"], ["10m0s", "10 Minuten"], ["30m0s", "30 Minuten"]];
 const intervalChoices = en ? [["15s", "every 15 seconds"], ["30s", "every 30 seconds"], ["1m0s", "every minute"], ["5m0s", "every 5 minutes"], ["15m0s", "every 15 minutes"], ["1h0m0s", "every hour"]] : [["15s", "alle 15 Sekunden"], ["30s", "alle 30 Sekunden"], ["1m0s", "jede Minute"], ["5m0s", "alle 5 Minuten"], ["15m0s", "alle 15 Minuten"], ["1h0m0s", "jede Stunde"]];
 
 async function loadSettings() {
   const t = ++sets.token;
   try { const l = await call("Settings"); if (t === sets.token) sets.list = JSON.parse(JSON.stringify(l)) || []; } catch (x) { $("sErr").textContent = errText(x); sets.list = sets.list || []; }
+  try { sets.app = await call("AppSettings"); } catch (x) { $("sAppErr").textContent = errText(x); }
   renderSettings();
 }
 
@@ -1210,6 +1376,14 @@ function renderSettings() {
   $("sAccount").textContent = a ? L(`Angemeldet als ${a.name || a.username} bei ${new URL(a.url).host}`, `Signed in as ${a.name || a.username} at ${new URL(a.url).host}`) : L("Nicht angemeldet", "Not signed in");
   $("sLogout").textContent = a ? L("Abmelden", "Sign out") : L("Anmelden", "Sign in");
   $("sLang").value = lang;
+  const ap = sets.app || {};
+  $("sAutostart").checked = !!ap.autostart;
+  $("sAutostart").disabled = !ap.autostart_available;
+  $("sAutostartHint").textContent = ap.autostart_available
+    ? L("Synchronik synchronisiert dann gleich im Hintergrund, ohne ein Fenster zu öffnen.", "Synchronik then syncs in the background right away, without opening a window.")
+    : L("Für diese App nicht möglich (Test- oder Entwicklungsversion).", "Not possible for this app (test or development build).");
+  $("sBase").textContent = ap.folder ? short(ap.folder) : "–";
+  $("sBase").title = ap.folder || "";
   const fsel = $("sFolder");
   const opts = (st.repos.length > 1 ? [["", L("Alle Ordner", "All folders")]] : []).concat(st.repos.map(r => [r.repo, base(r.repo)]));
   const optKey = opts.map(o => o[0]).join("|");
@@ -1256,6 +1430,20 @@ for (const id of ["sNotifyAdded", "sNotifyModified", "sNotifyDeleted"]) $(id).on
   saveSetting("notify", v.length ? v.join(",") : "none");
 };
 $("sLogout").onclick = () => $("logoutBtn").click();
+$("sAutostart").onchange = async () => {
+  $("sAppErr").textContent = "";
+  try { await call("SetAutostart", $("sAutostart").checked); } catch (x) { $("sAppErr").textContent = errText(x); }
+  sets.app = await call("AppSettings").catch(() => sets.app);
+  renderSettings();
+};
+$("sBaseChange").onclick = async () => {
+  $("sAppErr").textContent = "";
+  const d = await call("ChooseFolder", (sets.app && sets.app.folder) || "").catch(() => "");
+  if (!d) return;
+  try { await call("SetFolder", d); if (defaults) defaults.folder = d; baseFolder = ""; } catch (x) { $("sAppErr").textContent = errText(x); }
+  sets.app = await call("AppSettings").catch(() => sets.app);
+  renderSettings();
+};
 // The language applies to the whole app: synk saves it and tells every window to reload.
 $("sLang").onchange = async () => {
   $("sErr").textContent = "";
@@ -1355,6 +1543,7 @@ $("chooseBase").onclick = async () => {
   const d = await call("ChooseFolder", baseFolder).catch(() => "");
   if (!d) return;
   baseFolder = d; $("base").textContent = short(d); $("base").title = d;
+  call("SetFolder", d).then(() => { if (defaults) defaults.folder = d; }).catch(() => {}); // also the default from now on
   for (const tr of picked()) showPath(tr, d + "/" + await call("FolderName", tr.dataset.path));
 };
 $("addBtn").onclick = async () => {
@@ -1377,7 +1566,8 @@ if (isMain && hash === "pick") startPick();
 else if (isMain && hash === "login") startLogin();
 else if (isMain && hash.startsWith("folder=")) { await load(); go("folder", hash.slice(7)); }
 else if (isMain && hash.startsWith("conflict=")) { await load(); const [r, f] = hash.slice(9).split("|"); go("overview"); openConflict(r, f); }
-else if (isMain && (hash === "activity" || hash === "notes" || hash === "settings" || hash.startsWith("soon-"))) { await load(); go(hash); }
+else if (isMain && (hash === "activity" || hash === "notes" || hash === "settings" || hash === "versions" || hash.startsWith("soon-"))) { await load(); go(hash); }
+else if (isMain && hash.startsWith("versions=")) { await load(); const [r, f] = hash.slice(9).split("|"); showVersions(r, f); }
 tick();
 setInterval(() => { if (!isMain || mode === "app") tick(); }, 3000);
 </script>

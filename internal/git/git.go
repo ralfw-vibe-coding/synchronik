@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os/exec"
 	"strings"
 )
@@ -82,6 +83,25 @@ func (g Git) RunInput(ctx context.Context, dir string, stdin []byte, args ...str
 		return stdout.String(), fmt.Errorf("git %s: %w", strings.Join(args, " "), err)
 	}
 	return stdout.String(), nil
+}
+
+// RunTo executes git with args in dir and streams stdout to w (for file contents, which
+// can be large).
+func (g Git) RunTo(ctx context.Context, dir string, w io.Writer, args ...string) error {
+	cmd := exec.CommandContext(ctx, g.bin(), args...)
+	cmd.Dir = dir
+	cmd.Env = append(cmd.Environ(), g.Env...)
+	var stderr bytes.Buffer
+	cmd.Stdout = w
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			return &Error{Args: args, ExitCode: ee.ExitCode(), Stderr: stderr.String()}
+		}
+		return fmt.Errorf("git %s: %w", strings.Join(args, " "), err)
+	}
+	return nil
 }
 
 // Version returns the version of the git binary.

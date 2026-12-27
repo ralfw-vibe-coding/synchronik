@@ -51,6 +51,7 @@ func main() {
 		Height:    620,
 		MinWidth:  640,
 		MinHeight: 420,
+		Hidden:    startedAtLogin(), // at login the app starts quietly (menu bar icon only)
 	})
 	mainWindow.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		mainWindow.Hide()
@@ -105,24 +106,9 @@ func main() {
 		showMain()
 		app.Event.Emit("navigate", "settings")
 	}
-	var appSettings *application.MenuItem
-	var appMenu *application.Menu
+	var bar *appMenu
 	if runtime.GOOS == "darwin" {
-		appMenu = application.NewMenu()
-		sub := appMenu.AddSubmenu("Synchronik")
-		sub.AddRole(application.About)
-		sub.AddSeparator()
-		appSettings = sub.Add("").SetAccelerator("CmdOrCtrl+,").OnClick(func(*application.Context) { showSettings() })
-		sub.AddSeparator()
-		sub.AddRole(application.ServicesMenu)
-		sub.AddSeparator()
-		sub.AddRole(application.Hide)
-		sub.AddRole(application.HideOthers)
-		sub.AddRole(application.UnHide)
-		sub.AddSeparator()
-		sub.AddRole(application.Quit)
-		appMenu.AddRole(application.EditMenu)
-		appMenu.AddRole(application.WindowMenu)
+		bar = newAppMenu(showSettings)
 	}
 
 	menu := app.NewMenu()
@@ -135,9 +121,9 @@ func main() {
 		settingsItem.SetLabel(tr(lang, "Einstellungen …", "Settings…"))
 		quitItem.SetLabel(tr(lang, "Synchronik beenden", "Quit Synchronik"))
 		menu.Update()
-		if appMenu != nil {
-			appSettings.SetLabel(tr(lang, "Einstellungen …", "Settings…"))
-			app.Menu.Set(appMenu)
+		if bar != nil {
+			bar.localize(lang)
+			app.Menu.Set(bar.menu)
 		}
 	}
 	label(synk.Language())

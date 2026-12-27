@@ -375,6 +375,16 @@ Eine Benachrichtigung ist ein **Ereignis**. Sie ist **offen**, bis der Nutzer si
 
 Speicherung pro Ordner in `.git/synk`: Der Durchlauf hängt an `notifications.json` an (unter der Repo-Sperre, älter als 60 Tage oder über 500 Einträge fallen weg). Ignoriert-Markierungen stehen getrennt in `notifications-ignored.json` (einzelne IDs und „alle bis ID“), damit Markieren nie mit einem Durchlauf kollidiert. Die ID ist die Ankunftszeit in Nanosekunden. `synk notifications [--json] [--ignore <id>]… [--ignore-all]` listet und ignoriert. Die App zeigt die Zahl der offenen als Badge am Dock-Symbol (Wails-Dienst `dock`, unter Windows an der Taskleiste) und die Liste auf der Seite „Benachrichtigungen“. Einen Toast gibt es bewusst nicht.
 
+### 6.10 Frühere Versionen wiederherstellen
+
+Jede committete Fassung einer Datei steht in der Historie. **Wiederherstellen schreibt nichts um:** Die gewählte Fassung wird als neuer Commit zur aktuellen (`synk: restored <pfad> (version of <zeit>)`), die bisherige bleibt in der Liste. So lässt sich jedes Wiederherstellen wieder rückgängig machen, und es kommt bei allen an wie jede andere Änderung.
+
+- **Auflisten:** `synk versions <ordner> <datei> [--json]` nutzt `git log --follow -M100% --diff-merges=first-parent --raw`. Umbenennungen werden verfolgt, aber nur ohne Inhaltsänderung (wie bei der Aktivität, damit der partielle Clone keine alten Inhalte laden muss). Merges werden mit dem ersten Elternteil verglichen, so erscheint auch eine Fassung, die erst beim Zusammenführen entstanden ist. Einträge ohne neuen Inhalt (gleicher Blob wie die vorige Fassung) fallen weg. Die Fassung mit dem Blob aus `HEAD` ist „aktuell“. Ohne Datei listet der Befehl die Dateien des Ordners und die **gelöschten Dateien** (`log --diff-filter=D`, ohne die heute vorhandenen und ohne aufgelöste Konfliktkopien).
+- **Wiederherstellen:** `synk restore <ordner> <datei> --version <commit>` unter der Repo-Sperre. Inhalt per `git cat-file --filters <commit>:<pfad>` (wendet die LFS-Filter an und lädt fehlende Objekte nach, partieller Clone und LFS), mit dem Ausführbar-Bit der Fassung, über eine temporäre Datei und Umbenennen. Danach `git add` und Commit nur dieser Datei. Die Fassung kommt unter dem heutigen Namen zurück, auch wenn sie damals anders hieß.
+- **Sicherheit (I2):** Hat die Datei Änderungen, die noch nicht committet sind (Karenzzeit, zurückgestellt), lehnt synk ab (`ErrNotCommitted`). Steht an der Stelle einer gelöschten Datei inzwischen etwas anderes, ebenso (`ErrNameTaken`). Pfade außerhalb des Ordners und `.git` werden abgewiesen.
+- **Ansehen:** `--to <pfad>` schreibt die Fassung nur dorthin, der Ordner bleibt unberührt. Die App legt sie schreibgeschützt in einem temporären Ordner ab (`<tmp>/Synchronik versions/<commit>/<name> (<zeit>).<endung>`) und öffnet sie mit dem zugehörigen Programm.
+- **Noch nicht:** ein Zeitregler für den ganzen Ordner („so sah der Ordner am … aus“) und Versionen direkt aus der Aktivität heraus.
+
 ## 7. Konfiguration, Zugangsdaten, Protokoll
 
 - **Profile:** Alles, was synk speichert, gehört zu einem Profil: Konto, Konfiguration, Protokolle, Einträge im Schlüsselbund. Profile sind vollständig voneinander getrennt.
@@ -436,9 +446,10 @@ Speicherung pro Ordner in `.git/synk`: Der Durchlauf hängt an `notifications.js
 
 **Verteilung:**
 - MVP / Pilotkunden: **Bauen aus dem Quellcode auf dem Zielrechner** mit `scripts/install.sh` bzw. `scripts/install.ps1` (installieren fehlendes Go und Git LFS ohne Admin-Rechte, prüfen Prüfsummen). Kein Signieren nötig. Siehe [installation.md](installation.md).
-- Danach: signierte Einzeldateien zum Herunterladen, auf dem Mac zusätzlich per Homebrew-Tap, unter Windows per winget.
-- Für Laien: eine fertige App mit GUI und synk (siehe GUI oben), ohne Go auf dem Zielrechner.
-- Später: ein Installer mit GUI, CLI und Git (`.dmg` bzw. `.msi`/MSIX) und automatischer Aktualisierung. Für Firmen-IT zusätzlich verteilbar über Softwareverteilung (MDM, Intune).
+- **Entscheidung 2026-12-27: keine Notarisierung, kein bezahltes Apple-Entwicklerkonto** („open source denken“). Zwei Wege, beide in [installation.md](installation.md) Schritt für Schritt:
+  - **Selbst bauen** (Standard): `scripts/install.sh --install-prereqs --app` baut synk und die App und legt sie nach `~/Applications`. Lokal gebaut heißt: keine Quarantäne-Markierung, kein Gatekeeper-Dialog. Braucht die Apple-Entwicklerwerkzeuge (`xcode-select --install`) wegen cgo.
+  - **Weitergeben:** Wer gebaut hat, gibt die ad hoc signierte App als ZIP weiter. Beim Empfänger einmal „Trotzdem öffnen“ (Systemeinstellungen → Datenschutz & Sicherheit). Die App bringt git-lfs mit (`build_mac.sh` legt das gefundene `git-lfs` nach `Contents/MacOS`, das vorne im `PATH` der App steht); nötig ist dann nur noch Git aus den Apple-Entwicklerwerkzeugen. Gilt für dieselbe Prozessorart wie beim Bauen.
+- Später denkbar: Homebrew-Tap und winget (bauen ebenfalls aus dem Quellcode bzw. aus CI-Artefakten), ein Windows-Installer, automatische Aktualisierung. Für Firmen-IT: Verteilung über Softwareverteilung (MDM, Intune), die eigene Signaturen setzen kann.
 
 **GUI (Entscheidung 2026-12-27):** Wails v3 (Go plus die Webansicht des Systems: WebKit auf dem Mac, WebView2 unter Windows). Die Oberfläche ist HTML/CSS/JS ohne npm-Kette, das Go-Programm dahinter ruft nur `synk` auf.
 - Eigenes Go-Modul `gui/`, damit die Abhängigkeiten von synk klein bleiben. Die GUI braucht auf dem Mac cgo (WebKit); die Regel `CGO_ENABLED=0` gilt nur für synk. Unter Windows baut die GUI ohne cgo, also auch vom Mac aus.
@@ -450,9 +461,6 @@ Speicherung pro Ordner in `.git/synk`: Der Durchlauf hängt an `notifications.js
 - Aus dem Finder gestartete Apps bekommen nur einen minimalen `PATH`. Die GUI ergänzt ihn für synk und git um den eigenen Programmordner, `~/.local/bin`, `/opt/homebrew/bin` und `/usr/local/bin`, damit z. B. git-lfs gefunden wird.
 - Aufbau des Hauptfensters: Seitenleiste mit Übersicht, Aktivität, Verlauf, Versionen, Einstellungen, den Ordnern und dem Konto. Ohne Anmeldung bzw. ohne Ordner führt das Fenster durch Anmelden und Ordnerwahl. Die Seiten lassen sich über die Adresse öffnen (`#pick`, `#login`, `#folder=<pfad>`), z. B. für Bildschirmfotos mit Beispieldaten.
 - `synk add` prüft vor dem Klonen, ob Git LFS da ist, und entfernt bei einem Fehler den angelegten Ordner wieder (er war leer, nichts darin gehört dem Nutzer), damit ein zweiter Versuch geht. `synk repos` lässt Projekte weg, die zur Löschung vorgemerkt sind.
-- Später gehören auch git-lfs (Mac) bzw. MinGit mit git-lfs (Windows) ins Paket, damit Laien nichts nachinstallieren.
+- git-lfs steckt im Mac-Paket (siehe Verteilung). Unter Windows bringt Git for Windows es mit; später ggf. MinGit mit git-lfs im Paket.
 
-**Signieren:** sobald fertige Programme verteilt werden (nicht für das Bauen aus dem Quellcode).
-- Mac: Apple Developer ID plus Notarisierung (Apple Developer Program, jährliche Gebühr).
-- Windows: Code-Signatur (z. B. Azure Artifact Signing oder ein klassisches Zertifikat), sonst warnt SmartScreen.
-- Beides lässt sich in GoReleaser bzw. die CI einbinden.
+**Signieren:** Mac nur ad hoc (`codesign -s -`, nötig für Apple-Chips, kostenlos). Keine Developer ID, keine Notarisierung (Entscheidung oben). Windows: offen; lokal gebaut gibt es keine SmartScreen-Warnung, für weitergegebene Programme wäre eine Code-Signatur nötig oder ein einmaliges „Trotzdem ausführen“.

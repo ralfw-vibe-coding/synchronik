@@ -4,6 +4,9 @@
 #
 #   scripts/install.sh                     build and install synk
 #   scripts/install.sh --install-prereqs   additionally install missing Go and Git LFS
+#   scripts/install.sh --app               also build the desktop app (macOS) and put it
+#                                          into ~/Applications (needs the Xcode Command
+#                                          Line Tools: xcode-select --install)
 #
 # Environment:
 #   SYNK_PREFIX   install prefix (default: $HOME/.local) -> binaries go to $SYNK_PREFIX/bin
@@ -12,6 +15,7 @@ set -eu
 PREFIX="${SYNK_PREFIX:-$HOME/.local}"
 BIN="$PREFIX/bin"
 INSTALL_PREREQS=0
+APP=0
 MIN_GIT="2.38"
 MIN_GO="1.27"
 
@@ -21,7 +25,8 @@ fail() { printf 'error: %s\n' "$*" >&2; exit 1; }
 for arg in "$@"; do
   case "$arg" in
     --install-prereqs) INSTALL_PREREQS=1 ;;
-    -h|--help) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --app) APP=1 ;;
+    -h|--help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) fail "unknown option: $arg" ;;
   esac
 done
@@ -39,6 +44,11 @@ case "$(uname -m)" in
   x86_64|amd64)  ARCH=amd64 ;;
   *) fail "unsupported CPU architecture $(uname -m)" ;;
 esac
+
+[ "$APP" = 0 ] || [ "$OS" = darwin ] || fail "--app: the desktop app can be built on macOS only so far"
+if [ "$APP" = 1 ]; then
+  xcrun --find clang >/dev/null 2>&1 || fail "the app needs the Xcode Command Line Tools: run 'xcode-select --install', then this script again"
+fi
 
 ORIG_PATH="$PATH"
 mkdir -p "$BIN"
@@ -140,3 +150,23 @@ case ":$ORIG_PATH:" in
   say "  export PATH=\"$BIN:\$PATH\""
   ;;
 esac
+
+# --- The desktop app (macOS) ------------------------------------------------------------
+if [ "$APP" = 1 ]; then
+  say ""
+  say "Building the app ..."
+  "$REPO/gui/build_mac.sh"
+  dest="$HOME/Applications"
+  mkdir -p "$dest"
+  running=0
+  if pgrep -f "$dest/Synchronik.app/Contents/MacOS/synchronik" >/dev/null 2>&1; then
+    running=1
+    say "Quitting the running Synchronik ..."
+    osascript -e 'tell application id "org.synchronik.app" to quit' >/dev/null 2>&1 || true
+    sleep 2
+  fi
+  rm -rf "$dest/Synchronik.app"
+  ditto "$REPO/gui/build/Synchronik.app" "$dest/Synchronik.app"
+  say "Synchronik.app installed to $dest"
+  if [ "$running" = 1 ]; then open "$dest/Synchronik.app"; else say "Start it with: open \"$dest/Synchronik.app\" (or from Finder, Applications)"; fi
+fi

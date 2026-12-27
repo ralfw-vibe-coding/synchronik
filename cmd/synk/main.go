@@ -85,6 +85,15 @@ Commands:
               the name), or both (the copy gets a normal name). For a file that
               was deleted elsewhere, "other" deletes it after all. The version
               that goes stays in the history.
+  versions <folder> [<file>] [--json]
+              Without a file: the files of the folder and the deleted files.
+              With a file: its earlier versions, newest first (renames are
+              followed); "*" marks the current one.
+  restore <folder> <file> --version <commit> [--to <path>]
+              Bring back an earlier version (also of a deleted file) as a new
+              change; the next sync sends it. Unsent local changes are never
+              overwritten. With --to, only write that version to <path> (to look
+              at it); the folder stays as it is.
   settings [--json] [--set <name>=<value>]... [<folder>...]
               Show or change folder settings: quiet_time (wait after the last
               change, e.g. 2m or 120), interval (how often to check the server),
@@ -177,6 +186,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return cmdNotifications(ctx, *profile, fs.Args()[1:], stdout, stderr)
 	case "resolve":
 		return cmdResolve(ctx, *profile, fs.Args()[1:], stdout, stderr)
+	case "versions":
+		return cmdVersions(ctx, *profile, fs.Args()[1:], stdout, stderr)
+	case "restore":
+		return cmdRestore(ctx, *profile, fs.Args()[1:], stdout, stderr)
 	case "deletions":
 		return cmdDeletions(ctx, *profile, fs.Args()[1:], stdout, stderr)
 	case "login":

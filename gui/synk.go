@@ -468,7 +468,12 @@ type Defaults struct {
 // Defaults returns the suggestions for login and folder selection.
 func (s *Synk) Defaults() Defaults {
 	home, _ := os.UserHomeDir()
-	d := Defaults{URL: "https://gitlab.com", ClientID: os.Getenv("SYNK_CLIENT_ID"), Folder: os.Getenv("SYNCHRONIK_FOLDER"), Home: home}
+	// Location for new folders: chosen in the settings, else SYNCHRONIK_FOLDER (test apps),
+	// else ~/Synchronik.
+	d := Defaults{URL: "https://gitlab.com", ClientID: os.Getenv("SYNK_CLIENT_ID"), Folder: loadPrefs().Folder, Home: home}
+	if d.Folder == "" {
+		d.Folder = os.Getenv("SYNCHRONIK_FOLDER")
+	}
 	if d.Folder == "" {
 		d.Folder = filepath.Join(home, "Synchronik")
 	}

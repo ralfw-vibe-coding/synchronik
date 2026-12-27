@@ -20,19 +20,26 @@ var languages = []string{"de", "en"}
 // guiPrefs is gui.json: settings of the app itself (not of synk or a folder).
 type guiPrefs struct {
 	Language string `json:"language,omitempty"`
+	Folder   string `json:"folder,omitempty"` // where new folders go
 }
 
-// prefsFile is <synk base dir>/gui.json; the base dir follows synk's rule
-// ($SYNK_HOME or <user config dir>/synchronik), so test profiles keep their own choice.
+// prefsFile is gui.json in synk's profile directory
+// (<$SYNK_HOME or user config dir/synchronik>/profiles/<profile>), so every profile, e.g.
+// each test app, keeps its own choices.
 func prefsFile() (string, error) {
-	if h := os.Getenv("SYNK_HOME"); h != "" {
-		return filepath.Join(h, "gui.json"), nil
+	base := os.Getenv("SYNK_HOME")
+	if base == "" {
+		d, err := os.UserConfigDir()
+		if err != nil {
+			return "", err
+		}
+		base = filepath.Join(d, "synchronik")
 	}
-	d, err := os.UserConfigDir()
-	if err != nil {
-		return "", err
+	profile := os.Getenv("SYNK_PROFILE")
+	if profile == "" || strings.ContainsAny(profile, `/\`) || strings.HasPrefix(profile, ".") {
+		profile = "default" // synk rejects such names anyway
 	}
-	return filepath.Join(d, "synchronik", "gui.json"), nil
+	return filepath.Join(base, "profiles", profile, "gui.json"), nil
 }
 
 func loadPrefs() guiPrefs {
