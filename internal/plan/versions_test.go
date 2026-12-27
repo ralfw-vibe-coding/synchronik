@@ -48,6 +48,34 @@ func TestParseVersions(t *testing.T) {
 	}
 }
 
+// A copy starts a history: what --follow finds before it belongs to the source file.
+func TestParseVersions_CopyStartsHistory(t *testing.T) {
+	out := rec("h4", "edit", rawLine(b2, b3, "M", "neu.txt")) +
+		rec("h3", "copy", rawLine(b2, b2, "C100", "alt.txt", "neu.txt")) +
+		rec("h2", "edit old", rawLine(b1, b2, "M", "alt.txt")) +
+		rec("h1", "add old", ":000000 100644 "+zeroOID+" "+b1+" A\x00alt.txt\x00")
+	vs := ParseVersions(out)
+	if len(vs) != 2 || vs[1].Change != ChangeAdded || vs[1].Path != "neu.txt" || vs[1].From != "" {
+		t.Errorf("versions %+v", vs)
+	}
+}
+
+// Counting over the whole history gives each path as many versions as ParseVersions lists.
+func TestCountVersions(t *testing.T) {
+	add := func(b, p string) string { return ":000000 100644 " + zeroOID + " " + b + " A\x00" + p + "\x00" }
+	out := rec("h7", "back", add(b1, "x.txt")) +
+		rec("h6", "del", rawLine(b3, zeroOID, "D", "g.txt")+rawLine(b1, zeroOID, "D", "x.txt")) +
+		rec("h5", "last", rawLine(b2, b3, "M", "g.txt")) +
+		rec("h4", "mv", rawLine(b2, b2, "R100", "f.txt", "g.txt")) +
+		rec("h3", "merge brings h2 again", rawLine(b1, b2, "M", "f.txt")) +
+		rec("h2", "edit", rawLine(b1, b2, "M", "f.txt")) +
+		rec("h1", "add", add(b1, "f.txt")+add(b1, "x.txt"))
+	got := CountVersions(out)
+	if got["g.txt"] != 5 || got["x.txt"] != 3 || got["f.txt"] != 0 || len(got) != 2 {
+		t.Errorf("counts %v", got)
+	}
+}
+
 func TestParseDeleted(t *testing.T) {
 	out := "\x1eh3\x1fBernd\x1f2026-12-27T12:00:00+01:00\x1f\x00\na.txt\x00" +
 		"\x1eh2\x1fAnna\x1f2026-12-26T12:00:00+01:00\x1f\x00\na.txt\x00b.txt\x00c.txt\x00"

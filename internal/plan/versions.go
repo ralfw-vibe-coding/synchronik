@@ -25,6 +25,8 @@ type Version struct {
 	From    string    `json:"from,omitempty"`
 	Blob    string    `json:"blob,omitempty"` // content id; empty for a deletion
 	Current bool      `json:"current,omitempty"`
+
+	copied bool // the file came into being as a copy of another one (status C)
 }
 
 // Restorable reports whether the version has content (a deletion has none).
@@ -40,45 +42,15 @@ const zeroOID = "0000000000000000000000000000000000000000"
 func ParseVersions(out string) []Version {
 	var all []Version
 	for _, rec := range strings.Split(out, "\x1e") {
-		f := strings.SplitN(rec, "\x1f", 6)
-		if len(f) < 6 {
+		es := rawEntries(rec)
+		if len(es) == 0 {
 			continue
 		}
-		v := Version{Commit: f[0], Author: f[1], Email: f[2], Subject: f[4]}
-		v.Time, _ = time.Parse(time.RFC3339, f[3])
-		tokens := strings.Split(strings.TrimLeft(f[5], "\x00\n"), "\x00")
-		for i := 0; i < len(tokens); i++ {
-			meta := strings.TrimSpace(tokens[i])
-			if !strings.HasPrefix(meta, ":") {
-				continue
-			}
-			parts := strings.Fields(meta) // :oldmode newmode oldsha newsha status
-			if len(parts) < 5 || i+1 >= len(tokens) {
-				break
-			}
-			status := parts[4]
-			w := v
-			w.Blob = parts[3]
-			if w.Blob == zeroOID {
-				w.Blob = ""
-			}
-			switch status[0] {
-			case 'R', 'C':
-				if i+2 >= len(tokens) {
-					i = len(tokens)
-					continue
-				}
-				w.Change, w.From, w.Path = ChangeRenamed, tokens[i+1], tokens[i+2]
-				if status[0] == 'C' {
-					w.Change, w.From = ChangeAdded, ""
-				}
-				i += 2
-			default:
-				w.Change, w.Path = changeOf(status[0]), tokens[i+1]
-				i++
-			}
-			all = append(all, w)
-			break // one file per commit (--follow)
+		all = append(all, es[0]) // one file per commit (--follow)
+		// --follow also follows copies. The source of a copy is another file that went on
+		// with its own history, so the history of this one starts here.
+		if es[0].copied {
+			break
 		}
 	}
 	// Oldest first: keep an entry only if it changes something.
@@ -96,6 +68,93 @@ func ParseVersions(out string) []Version {
 		kept[i], kept[j] = kept[j], kept[i]
 	}
 	return kept
+}
+
+// rawEntries reads one record of a VersionLogFormat log with --raw -z: the commit and
+// one entry per changed file.
+func rawEntries(rec string) []Version {
+	f := strings.SplitN(rec, "\x1f", 6)
+	if len(f) < 6 {
+		return nil
+	}
+	v := Version{Commit: f[0], Author: f[1], Email: f[2], Subject: f[4]}
+	v.Time, _ = time.Parse(time.RFC3339, f[3])
+	var res []Version
+	tokens := strings.Split(strings.TrimLeft(f[5], "\x00\n"), "\x00")
+	for i := 0; i < len(tokens); i++ {
+		meta := strings.TrimSpace(tokens[i])
+		if !strings.HasPrefix(meta, ":") {
+			continue
+		}
+		parts := strings.Fields(meta) // :oldmode newmode oldsha newsha status
+		if len(parts) < 5 || i+1 >= len(tokens) {
+			break
+		}
+		status := parts[4]
+		w := v
+		w.Blob = parts[3]
+		if w.Blob == zeroOID {
+			w.Blob = ""
+		}
+		switch status[0] {
+		case 'R', 'C':
+			if i+2 >= len(tokens) {
+				return res
+			}
+			w.Change, w.From, w.Path = ChangeRenamed, tokens[i+1], tokens[i+2]
+			if status[0] == 'C' {
+				w.Change, w.From, w.copied = ChangeAdded, "", true
+			}
+			i += 2
+		default:
+			w.Change, w.Path = changeOf(status[0]), tokens[i+1]
+			i++
+		}
+		res = append(res, w)
+	}
+	return res
+}
+
+// CountVersions reads the log of the whole folder (git log -M100% --diff-merges=first-parent
+// --raw -z --no-abbrev --format=VersionLogFormat, newest first) and returns how many
+// versions each path has, counted like ParseVersions: a rename carries the count over to
+// the new name and is a version itself, a deletion is one, an entry that does not change
+// the content is none. Deleted paths keep their count.
+func CountVersions(out string) map[string]int {
+	recs := strings.Split(out, "\x1e")
+	type state struct {
+		n    int
+		blob string
+	}
+	at := map[string]*state{}
+	for i := len(recs) - 1; i >= 0; i-- { // oldest first
+		for _, e := range rawEntries(recs[i]) {
+			switch e.Change {
+			case ChangeRenamed:
+				s := at[e.From]
+				if s == nil {
+					s = &state{}
+				}
+				delete(at, e.From)
+				at[e.Path] = &state{n: s.n + 1, blob: e.Blob}
+			default:
+				s := at[e.Path]
+				if s == nil {
+					s = &state{}
+					at[e.Path] = s
+				}
+				if e.Change == ChangeDeleted || e.Blob != s.blob {
+					s.n++
+				}
+				s.blob = e.Blob
+			}
+		}
+	}
+	res := make(map[string]int, len(at))
+	for p, s := range at {
+		res[p] = s.n
+	}
+	return res
 }
 
 // MarkCurrent marks the newest version whose content is the file's content in HEAD.

@@ -42,12 +42,15 @@ type AppSettings struct {
 	Folder             string `json:"folder"`
 	Autostart          bool   `json:"autostart"`
 	AutostartAvailable bool   `json:"autostart_available"`
+	Version            string `json:"version"`         // commit the app was built from (git describe)
+	Built              string `json:"built,omitempty"` // when it was built (RFC 3339)
 }
 
 // AppSettings returns language, location for new folders and autostart.
 func (s *Synk) AppSettings() AppSettings {
 	on, err := autostartEnabled()
-	return AppSettings{Language: s.Language(), Folder: s.Defaults().Folder, Autostart: on, AutostartAvailable: err == nil && autostartAllowed()}
+	return AppSettings{Language: s.Language(), Folder: s.Defaults().Folder, Autostart: on, AutostartAvailable: err == nil && autostartAllowed(),
+		Version: version, Built: built}
 }
 
 // SetAutostart switches starting with the computer on or off. It is off until the user

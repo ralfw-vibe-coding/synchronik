@@ -22,6 +22,24 @@ func versions(t *testing.T, w *world, c *testenv.Clone, p string) []plan.Version
 	return vs
 }
 
+// countsMatch checks that Files counts as many versions per file as Versions lists.
+func countsMatch(t *testing.T, w *world, c *testenv.Clone) {
+	t.Helper()
+	l, err := w.eng.Files(context.Background(), c.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths := append([]string{}, l.Files...)
+	for _, d := range l.Deleted {
+		paths = append(paths, d.Path)
+	}
+	for _, p := range paths {
+		if n := len(versions(t, w, c, p)); l.Counts[p] != n {
+			t.Errorf("%s: counted %d versions, listed %d", p, l.Counts[p], n)
+		}
+	}
+}
+
 // Three versions of a file; Bernd brings the first one back. It is a new commit (nothing
 // is rewritten) and arrives at Anna like any change.
 func TestVersions_ListAndRestore(t *testing.T) {
@@ -54,6 +72,7 @@ func TestVersions_ListAndRestore(t *testing.T) {
 	if len(vs) != 4 || !vs[0].Current || vs[0].Author != "bernd" {
 		t.Errorf("after restoring %+v", vs)
 	}
+	countsMatch(t, w, a)
 	// Restoring the current version changes nothing.
 	before := b.Head()
 	if _, err := w.eng.RestoreVersion(context.Background(), b.Dir, "Angebot.txt", vs[0].Commit); err != nil || b.Head() != before {
@@ -100,6 +119,7 @@ func TestVersions_DeletedFileComesBack(t *testing.T) {
 	if l, _ := w.eng.Files(context.Background(), a.Dir); len(l.Deleted) != 0 {
 		t.Errorf("still listed as deleted: %+v", l.Deleted)
 	}
+	countsMatch(t, w, a)
 }
 
 // Versions follow a rename; an old version comes back under the current name.
@@ -113,6 +133,7 @@ func TestVersions_FollowRename(t *testing.T) {
 	a.Git("mv", "alt.txt", "neu.txt")
 	w.sync(a, state.Synced)
 
+	countsMatch(t, w, a)
 	vs := versions(t, w, a, "neu.txt")
 	if len(vs) != 3 || vs[0].Change != plan.ChangeRenamed || vs[0].From != "alt.txt" || vs[2].Path != "alt.txt" {
 		t.Fatalf("versions %+v", vs)

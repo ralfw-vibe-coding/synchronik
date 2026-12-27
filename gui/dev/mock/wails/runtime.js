@@ -46,10 +46,14 @@ const notes = [
 ];
 const settings = st.repos.map((r, i) => ({ repo: r.repo, quiet_time: "2m0s", interval: "1m0s", delete_threshold: 50, notify: i === 2 ? "added,deleted" : "none" }));
 // ?lang=en shows the English interface.
+// Versions page: tree or flat list, chosen per screenshot (?vview=flat).
+try { localStorage.setItem("synk.versionsView", new URLSearchParams(location.search).get("vview") || "tree"); } catch {}
 const answers = { Language: new URLSearchParams(location.search).get("lang") || "de", Status: st, Notifications: notes, Settings: settings, Pending: pend, Repos: repos, FolderName: "x", Conflicts: conflicts,
   Defaults: { url: "https://gitlab.com", client_id: "", folder: R.slice(0, -1), home: "/Users/anna" },
-  Files: { files: [".gitattributes", "Angebote/2026/Angebot Müller GmbH.docx", "Angebote/2026/Angebot Schulz.docx", "Flyer/Flyer Herbst.indd", "Notizen.txt", "Preise 2027.xlsx"],
-    deleted: [{ path: "Angebote/2025/Angebot alt.docx", time: ago(30 * H), author: "Balin Fundin", commit: "d1" }] },
+  Files: { files: [".gitattributes", "Angebote/2026/Angebot Müller GmbH.docx", "Angebote/2026/Angebot Schulz.docx", "Angebote/Vorlagen/Briefkopf.dotx", "Flyer/Flyer Herbst.indd", "Flyer/Bilder/Titel.jpg", "Flyer/Bilder/Rückseite.jpg", "Notizen.txt", "Preise 2027.xlsx"],
+    deleted: [{ path: "Angebote/2025/Angebot alt.docx", time: ago(30 * H), author: "Balin Fundin", commit: "d1" }],
+    counts: { "Angebote/2026/Angebot Müller GmbH.docx": 2, "Angebote/2026/Angebot Schulz.docx": 5, "Angebote/Vorlagen/Briefkopf.dotx": 1, "Flyer/Flyer Herbst.indd": 7,
+      "Flyer/Bilder/Titel.jpg": 1, "Flyer/Bilder/Rückseite.jpg": 3, "Notizen.txt": 12, "Preise 2027.xlsx": 5, "Angebote/2025/Angebot alt.docx": 3 } },
   Versions: [
     { commit: "c5", time: ago(0.5 * H), author: "Anna Berger", change: "modified", path: "Preise 2027.xlsx", blob: "b5", current: true },
     { commit: "c4", time: ago(5 * H), author: "Balin Fundin", change: "modified", path: "Preise 2027.xlsx", blob: "b4" },
@@ -57,7 +61,7 @@ const answers = { Language: new URLSearchParams(location.search).get("lang") || 
     { commit: "c2", time: ago(50 * H), author: "Dwalin Fundin", change: "modified", path: "Preise.xlsx", blob: "b3" },
     { commit: "c1", time: ago(120 * H), author: "Anna Berger", change: "added", path: "Preise.xlsx", blob: "b1" },
   ],
-  AppSettings: { language: "de", folder: R.slice(0, -1), autostart: true, autostart_available: true } };
+  AppSettings: { language: "de", folder: R.slice(0, -1), autostart: true, autostart_available: true, version: "8578673-dirty", built: "2026-12-27T20:15:00Z" } };
 export const Call = { ByName: async (m, ...a) => {
   const k = m.split(".").pop();
   if (k === "Log") return log.filter(e => !a[0] || e.repo === a[0]).slice(0, a[1]);

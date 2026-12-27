@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"strings"
 
 	"synchronik/internal/engine"
 )
@@ -47,7 +48,7 @@ func cmdResolve(ctx context.Context, profile string, args []string, stdout, stde
 	fs := flag.NewFlagSet("synk resolve", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	keep := fs.String("keep", "", "accepted, other or both")
-	if err := fs.Parse(reorderFlags(args)); err != nil {
+	if err := fs.Parse(reorderFlags(fs, args)); err != nil {
 		return 2
 	}
 	if fs.NArg() != 2 || (*keep != engine.KeepAccepted && *keep != engine.KeepOther && *keep != engine.KeepBoth) {
@@ -76,22 +77,38 @@ func cmdResolve(ctx context.Context, profile string, args []string, stdout, stde
 }
 
 // reorderFlags moves flags in front of the positional arguments, so
-// "synk resolve <folder> <file> --keep other" works as well.
-func reorderFlags(args []string) []string {
+// "synk resolve <folder> <file> --keep other" works as well. A flag that takes a
+// value (every flag of fs that is not a bool) keeps its value with it; "--" ends
+// the flags.
+func reorderFlags(fs *flag.FlagSet, args []string) []string {
 	var flags, rest []string
 	for i := 0; i < len(args); i++ {
 		a := args[i]
+		if a == "--" {
+			rest = append(rest, args[i+1:]...)
+			break
+		}
 		if len(a) > 1 && a[0] == '-' {
 			flags = append(flags, a)
-			if a == "--keep" || a == "-keep" {
-				if i+1 < len(args) {
-					flags = append(flags, args[i+1])
-					i++
-				}
+			name := strings.TrimLeft(a, "-")
+			if !strings.Contains(name, "=") && takesValue(fs, name) && i+1 < len(args) {
+				flags = append(flags, args[i+1])
+				i++
 			}
 			continue
 		}
 		rest = append(rest, a)
 	}
 	return append(flags, rest...)
+}
+
+// takesValue says whether the flag needs a value after it ("--to <path>"), unlike
+// a switch ("--json").
+func takesValue(fs *flag.FlagSet, name string) bool {
+	f := fs.Lookup(name)
+	if f == nil {
+		return false
+	}
+	b, ok := f.Value.(interface{ IsBoolFlag() bool })
+	return !(ok && b.IsBoolFlag())
 }

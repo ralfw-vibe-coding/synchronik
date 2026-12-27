@@ -36,7 +36,7 @@ func cmdVersions(ctx context.Context, profile string, args []string, stdout, std
 	fs := flag.NewFlagSet("synk versions", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	asJSON := fs.Bool("json", false, "machine-readable output")
-	if err := fs.Parse(reorderFlags(args)); err != nil {
+	if err := fs.Parse(reorderFlags(fs, args)); err != nil {
 		return 2
 	}
 	if fs.NArg() < 1 || fs.NArg() > 2 {
@@ -108,7 +108,7 @@ func cmdRestore(ctx context.Context, profile string, args []string, stdout, stde
 	fs.SetOutput(stderr)
 	commit := fs.String("version", "", "commit of the version (from \"synk versions\")")
 	to := fs.String("to", "", "only write the version to this path")
-	if err := fs.Parse(reorderFlags(args)); err != nil {
+	if err := fs.Parse(reorderFlags(fs, args)); err != nil {
 		return 2
 	}
 	if fs.NArg() != 2 || *commit == "" {

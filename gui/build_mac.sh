@@ -10,11 +10,12 @@ GUI="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(dirname "$GUI")"
 APP="$GUI/build/Synchronik.app"
 VERSION="$(git -C "$REPO" describe --tags --always --dirty 2>/dev/null || echo dev)"
+BUILT="$(date -u +%Y-%m-%dT%H:%M:%SZ)" # shown in the settings next to the version
 export MACOSX_DEPLOYMENT_TARGET=13.0 CGO_CFLAGS="-mmacosx-version-min=13.0" CGO_LDFLAGS="-mmacosx-version-min=13.0"
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-(cd "$GUI" && go build -o "$APP/Contents/MacOS/synchronik" .)
+(cd "$GUI" && go build -ldflags "-X main.version=$VERSION -X main.built=$BUILT" -o "$APP/Contents/MacOS/synchronik" .)
 (cd "$REPO" && CGO_ENABLED=0 go build -ldflags "-X main.version=$VERSION" -o "$APP/Contents/MacOS/synk" ./cmd/synk)
 cp "$GUI/icons/Synchronik.icns" "$APP/Contents/Resources/"
 if lfs="$(command -v git-lfs 2>/dev/null)"; then

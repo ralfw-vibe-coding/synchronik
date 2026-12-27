@@ -27,11 +27,12 @@ var ErrNameTaken = errors.New("a file or folder with this name exists and is not
 type FileList struct {
 	Files   []string           `json:"files"`
 	Deleted []plan.DeletedFile `json:"deleted"`
+	Counts  map[string]int     `json:"counts"` // number of versions per path (files and deleted files)
 }
 
 // Files lists the tracked files and the deleted files of a folder.
 func (e Engine) Files(ctx context.Context, dir string) (FileList, error) {
-	l := FileList{Files: []string{}, Deleted: []plan.DeletedFile{}}
+	l := FileList{Files: []string{}, Deleted: []plan.DeletedFile{}, Counts: map[string]int{}}
 	tracked, err := e.trackedFiles(ctx, dir)
 	if err != nil {
 		return l, err
@@ -55,6 +56,14 @@ func (e Engine) Files(ctx context.Context, dir string) (FileList, error) {
 			l.Deleted = append(l.Deleted, d)
 		}
 	}
+	// The number of versions per file, from one pass over the history (same options as
+	// Versions, without --follow: renames are found per commit).
+	out, err = e.run(ctx, dir, "log", "-M100%", "--diff-merges=first-parent", "--raw", "-z", "--no-abbrev", "--no-color",
+		"--format="+plan.VersionLogFormat, "HEAD", "--")
+	if err != nil {
+		return l, err
+	}
+	l.Counts = plan.CountVersions(out)
 	return l, nil
 }
 
