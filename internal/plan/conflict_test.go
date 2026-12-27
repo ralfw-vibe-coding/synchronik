@@ -117,3 +117,37 @@ func TestOpenConflicts(t *testing.T) {
 		t.Errorf("got %v", got)
 	}
 }
+
+func TestConflictCopyVersion(t *testing.T) {
+	at, user, ok := ConflictCopyVersion("Ordner/abc (conflict 2026-12-24 21-20-32 bernd 2).docx")
+	want := time.Date(2026, 12, 24, 21, 20, 32, 0, time.Local)
+	if !ok || !at.Equal(want) || user != "bernd" {
+		t.Errorf("got %v %q %v", at, user, ok)
+	}
+	if _, user, _ := ConflictCopyVersion("abc (conflict 2026-12-24 21-20-32 Anna Berger).txt"); user != "Anna Berger" {
+		t.Errorf("user %q", user)
+	}
+	if _, _, ok := ConflictCopyVersion("abc.docx"); ok {
+		t.Error("plain name parsed as copy")
+	}
+}
+
+func TestKeptVersionName(t *testing.T) {
+	got := KeptVersionName("Ordner/abc (conflict 2026-12-24 21-20-32 bernd).docx")
+	if got != "Ordner/abc (version 2026-12-24 21-20-32 bernd).docx" {
+		t.Errorf("got %q", got)
+	}
+	if _, ok := ConflictCopyOrig(got); ok {
+		t.Error("kept version still counts as conflict")
+	}
+}
+
+func TestOldestFirst(t *testing.T) {
+	got := OldestFirst([]string{
+		"a (conflict 2026-12-24 22-00-00 x).txt",
+		"a (conflict 2026-12-24 09-00-00 y).txt",
+	})
+	if got[0] != "a (conflict 2026-12-24 09-00-00 y).txt" {
+		t.Errorf("got %v", got)
+	}
+}

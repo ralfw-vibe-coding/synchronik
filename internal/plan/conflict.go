@@ -253,3 +253,52 @@ func OpenConflicts(paths []string) map[string][]string {
 	}
 	return open
 }
+
+var copyTagPattern = regexp.MustCompile(` \(conflict (\d{4}-\d\d-\d\d \d\d-\d\d-\d\d)([^()]*)\)(\.[^.]*)?$`)
+
+// ConflictCopyVersion reads time and user of the version in a conflicted copy from its
+// name (ConflictCopyName). A trailing number that only makes the name unique is dropped.
+func ConflictCopyVersion(p string) (at time.Time, user string, ok bool) {
+	m := copyTagPattern.FindStringSubmatch(path.Base(p))
+	if m == nil {
+		return time.Time{}, "", false
+	}
+	at, err := time.ParseInLocation(copyTimeLayout, m[1], time.Local)
+	if err != nil {
+		return time.Time{}, "", false
+	}
+	f := strings.Fields(m[2])
+	if len(f) > 1 {
+		if _, err := strconv.Atoi(f[len(f)-1]); err == nil {
+			f = f[:len(f)-1]
+		}
+	}
+	return at, strings.Join(f, " "), true
+}
+
+// KeptVersionName is the name a conflicted copy gets when the user keeps both versions:
+// "abc (conflict 2026-12-24 21-20-32 bernd).docx" -> "abc (version 2026-12-24 21-20-32 bernd).docx".
+// It no longer counts as an open conflict.
+func KeptVersionName(copyPath string) string {
+	dir, base := path.Split(copyPath)
+	i := strings.LastIndex(base, " (conflict ")
+	if i < 0 {
+		return copyPath
+	}
+	return dir + base[:i] + " (version " + base[i+len(" (conflict "):]
+}
+
+// OldestFirst sorts conflicted copies by the time of their version (from the name), so the
+// oldest is offered first; equal times keep the name order.
+func OldestFirst(copies []string) []string {
+	out := append([]string(nil), copies...)
+	sort.SliceStable(out, func(i, j int) bool {
+		a, _, _ := ConflictCopyVersion(out[i])
+		b, _, _ := ConflictCopyVersion(out[j])
+		if !a.Equal(b) {
+			return a.Before(b)
+		}
+		return out[i] < out[j]
+	})
+	return out
+}

@@ -173,7 +173,8 @@ func TestA16_ThreeVersions(t *testing.T) {
 	}
 }
 
-// A17: A changes a file, B deletes it: the change wins, in both orders.
+// A17: A changes a file, B deletes it: the change wins, in both orders, and the deletion
+// becomes a decision for the one who merges.
 func TestA17_ModifyBeatsDelete(t *testing.T) {
 	for _, deleterFirst := range []bool{false, true} {
 		w := newWorld(t)
@@ -186,8 +187,8 @@ func TestA17_ModifyBeatsDelete(t *testing.T) {
 			first, second = b, a
 		}
 		w.sync(first, state.Synced)
-		r := w.sync(second, state.Synced)
-		if !hasMessage(r, MsgModifiedFileKept, "bericht.txt") {
+		r := w.sync(second, state.Conflict) // the change won; the user still decides about the deletion
+		if !hasMessage(r, MsgModifiedFileKept, "bericht.txt") || !hasMessage(r, MsgDeletionConflict, "bericht.txt") {
 			t.Errorf("deleterFirst=%v: messages %+v", deleterFirst, r.Messages)
 		}
 		w.converge(a, b)

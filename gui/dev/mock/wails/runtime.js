@@ -28,7 +28,25 @@ const repos = [{ url: "https://gitlab.com", username: "anna.berger", repos: [
   { path: "beispiel-gmbh/geschaeftsfuehrung", name: "beispiel-gmbh / Geschäftsführung und ein sehr langer Name", role: "Reporter", read_only: true },
   { path: "anna.berger/ablage", name: "Anna Berger / Ablage", role: "Owner", read_only: false },
 ] }];
-const answers = { Status: st, Pending: pend, Repos: repos, FolderName: "x",
+const conflicts = [{ repo: R + "Marketing", conflicts: [
+  { kind: "versions", path: "Flyer Herbst.indd", cause: "concurrent_edit", more: 1,
+    accepted: { path: "Flyer Herbst.indd", author: "Balin Fundin", time: ago(0.3 * 3600000), size: 2483712 },
+    other: { path: "Flyer Herbst (conflict 2026-12-26 09-12-40 anna.berger).indd", author: "anna.berger", time: ago(0.4 * 3600000), size: 2511360 } },
+  { kind: "deleted", path: "Preise 2027.xlsx",
+    accepted: { path: "Preise 2027.xlsx", author: "Anna Berger", time: ago(2 * 3600000), size: 48213 },
+    other: { path: "Preise 2027.xlsx", author: "Balin Fundin", time: ago(1.5 * 3600000), deleted: true } },
+] }];
+st.repos[2].messages.push({ code: "deletion_conflict_open", path: "Preise 2027.xlsx", params: { by: "Balin Fundin" } });
+const notes = [
+  { id: "5", repo: R + "Marketing", kind: "problem", code: "deletion_conflict_open", path: "Preise 2027.xlsx", params: { by: "Balin Fundin" }, time: ago(0.2 * 3600000), ignored: false },
+  { id: "4", repo: R + "Marketing", kind: "changes", author: "Balin Fundin", time: ago(0.3 * 3600000), added: 3, modified: 1, deleted: 1, files_total: 5, files: [{ change: "added", path: "Flyer/Flyer Winter.indd" }], ignored: false },
+  { id: "3", repo: R + "Marketing", kind: "problem", code: "conflict_copy_created", path: "Flyer Herbst.indd", detail: "Flyer Herbst (conflict 2026-12-26 09-12-40 anna.berger).indd", time: ago(0.4 * 3600000), ignored: false },
+  { id: "2", repo: R + "Buchhaltung", kind: "problem", code: "deletions_held", detail: "84", time: ago(26 * 3600000), ignored: true },
+  { id: "1", repo: R + "synk-test", kind: "changes", author: "Dwalin Fundin", time: ago(27 * 3600000), added: 1, files_total: 1, files: [{ change: "added", path: "Notizen/Planung Dezember.md" }], ignored: true },
+];
+const settings = st.repos.map((r, i) => ({ repo: r.repo, quiet_time: "2m0s", interval: "1m0s", delete_threshold: 50, notify: i === 2 ? "added,deleted" : "none" }));
+// ?lang=en shows the English interface.
+const answers = { Language: new URLSearchParams(location.search).get("lang") || "de", Status: st, Notifications: notes, Settings: settings, Pending: pend, Repos: repos, FolderName: "x", Conflicts: conflicts,
   Defaults: { url: "https://gitlab.com", client_id: "", folder: R.slice(0, -1), home: "/Users/anna" } };
 export const Call = { ByName: async (m, ...a) => {
   const k = m.split(".").pop();

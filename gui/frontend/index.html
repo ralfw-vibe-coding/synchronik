@@ -48,7 +48,7 @@
   .st-conflict, .st-problem, .st-error, .st-history_rewritten { background: var(--bad); }
 
   /* controls: one height for all */
-  .btn, select, input[type=text], input[type=search] { height: var(--h); border-radius: 6px; font-size: 13px; line-height: 22px; }
+  .btn, select, input[type=text], input[type=search], input[type=number] { height: var(--h); border-radius: 6px; font-size: 13px; line-height: 22px; }
   .btn { border: 1px solid var(--lineStrong); background: var(--panel); padding: 0 12px; cursor: pointer; white-space: nowrap; flex: none; }
   .btn:hover:not(:disabled) { background: var(--chip); }
   .btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
@@ -59,7 +59,7 @@
   select { appearance: none; -webkit-appearance: none; border: 1px solid var(--line); background: var(--panel) var(--chevron) no-repeat right 6px center;
            padding: 0 24px 0 12px; cursor: pointer; }
   select:hover { border-color: var(--lineStrong); }
-  input[type=text], input[type=search] { width: 100%; border: 1px solid transparent; background-color: var(--field); padding: 0 12px;
+  input[type=text], input[type=search], input[type=number] { width: 100%; border: 1px solid transparent; background-color: var(--field); padding: 0 12px;
            -webkit-user-select: text; user-select: text; outline: none; }
   input[type=search] { -webkit-appearance: none; appearance: none; background-image: var(--lens); background-repeat: no-repeat; background-position: 8px center; padding-left: 24px; }
   input[type=search]::-webkit-search-decoration { -webkit-appearance: none; }
@@ -98,6 +98,7 @@
   .nav .ico { width: 12px; text-align: center; flex: none; opacity: .8; display: flex; justify-content: center; }
   .nav .count { margin-left: auto; font-size: 11px; color: var(--muted); }
   .nav .count.bad { color: var(--bad); font-weight: 700; }
+  .nav .count.accent { color: #fff; background: var(--accent); border-radius: 9px; padding: 0 6px; line-height: 18px; font-weight: 600; }
   .nav.dim { color: var(--muted); }
   .account { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 12px; display: flex; gap: 12px; align-items: center; line-height: 18px; }
   .account .avatar { width: 36px; height: 36px; font-size: 14px; }
@@ -124,12 +125,65 @@
   .filters { display: flex; gap: 12px; flex-wrap: wrap; }
   .filters select { max-width: 216px; }
   input[type=search] { flex: 1; min-width: 144px; width: auto; }
-  .day { font-size: 11px; line-height: 24px; color: var(--muted); margin: 24px 0 0; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; border-bottom: 1px solid var(--line); padding-bottom: 6px; }
-  .ev { display: grid; grid-template-columns: 36px 24px 1fr; gap: 12px; align-items: start; padding: 12px 0; border-bottom: 1px solid var(--line); }
-  .ev .time { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  /* settings */
+  .setrow { display: grid; grid-template-columns: 216px 1fr; gap: 0 12px; align-items: center; padding: 6px 0; }
+  .setrow > label, .setrow > .lbl { font-weight: 550; }
+  .setrow .hint { grid-column: 2; margin: 0; font-size: 12px; line-height: 18px; color: var(--muted); }
+  .setrow select { justify-self: start; }
+  .setrow + .setrow { border-top: 1px solid var(--line); }
+  @media (max-width: 720px) { .setrow { grid-template-columns: 1fr; } .setrow .hint { grid-column: 1; } }
+
+  /* notifications */
+  .note { display: grid; grid-template-columns: 12px 48px 1fr auto; gap: 6px; align-items: start; padding: 3px 0; border-bottom: 1px solid var(--line); font-size: 12px; line-height: 18px; }
+  .note .dotu { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-top: 6px; }
+  .note .time { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .note .what b { font-weight: 600; }
+  .note .meta { color: var(--muted); font-size: 11px; }
+  .note .acts { display: flex; gap: 6px; }
+  .card.ignored { opacity: .7; }
+  .card.ignored p { display: none; }
+  .note.ignored .dotu { background: transparent; }
+  .note.ignored .what { color: var(--muted); }
+
+  /* icons (Lucide, ISC license, https://lucide.dev): inline SVG, stroke = text colour */
+  .ic { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .iconbtn { width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; padding: 0; flex: none; }
+  .iconbtn:hover { background: var(--chip); color: var(--text); }
+  .iconbtn.go { color: var(--accent); }
+  .iconbtn.on { background: var(--chip); color: var(--text); }
+  #navSettings .ic { width: 18px; height: 18px; }
+  .iconbtn:disabled { opacity: .4; cursor: default; }
+  .icons { display: flex; gap: 6px; align-items: center; }
+  .center { justify-content: center; text-align: center; }
+
+  /* dialog */
+  .modal { position: fixed; inset: 0; background: rgba(0,0,0,.28); display: flex; align-items: flex-start; justify-content: center; padding: 48px 24px; overflow-y: auto; z-index: 10; }
+  .modal-panel { background: var(--bg); border-radius: 12px; box-shadow: 0 12px 36px rgba(0,0,0,.2); padding: 24px; width: 100%; max-width: 768px; }
+  .modal-head { display: flex; align-items: center; gap: 12px; }
+  .modal-head h2 { margin: 0; flex: 1; line-height: 24px; }
+
+  /* conflict dialog */
+  .versions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .version { display: flex; flex-direction: column; }
+  .version .label { font-size: 11px; line-height: 18px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+  .version .name { font-weight: 600; overflow-wrap: anywhere; margin-top: 6px; }
+  .version dl { display: grid; grid-template-columns: auto 1fr; gap: 0 12px; margin: 12px 0 0; font-size: 12px; line-height: 18px; }
+  .version dt { color: var(--muted); } .version dd { margin: 0; }
+  .version .actions { margin-top: auto; padding-top: 12px; flex-wrap: nowrap; gap: 6px; }
+  .version .actions .btn { padding: 0 9px; white-space: nowrap; }
+  .version .actions .keep { margin-left: auto; }
+  .version.gone .name { text-decoration: line-through; color: var(--muted); }
+  @media (max-width: 720px) { .versions { grid-template-columns: 1fr; } }
+
+  /* activity: many entries, so dense (18 px lines, 12 px text) */
+  .day { font-size: 10px; line-height: 18px; color: var(--muted); margin: 12px 0 0; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; border-bottom: 1px solid var(--line); padding-bottom: 3px; }
+  .ev { display: grid; grid-template-columns: 36px 18px 1fr; gap: 6px; align-items: start; padding: 3px 0; border-bottom: 1px solid var(--line); font-size: 12px; line-height: 18px; }
+  .ev .avatar { width: 18px; height: 18px; font-size: 9px; }
+  .ev .badge { font-size: 10px; line-height: 15px; }
+  .ev .time { color: var(--muted); font-variant-numeric: tabular-nums; }
   .ev .what { overflow-wrap: anywhere; }
-  .ev .meta { font-size: 12px; line-height: 18px; color: var(--muted); }
-  .flist { margin-top: 6px; font-size: 12px; line-height: 18px; }
+  .ev .meta { font-size: 11px; line-height: 18px; color: var(--muted); }
+  .flist { font-size: 11px; line-height: 18px; }
   .flist div { display: flex; gap: 6px; align-items: baseline; }
   .flist .ic { width: 12px; flex: none; text-align: center; font-weight: 700; }
   .flist .added .ic { color: var(--ok); } .flist .deleted .ic { color: var(--bad); } .flist .deleted .p { text-decoration: line-through; color: var(--muted); }
@@ -201,7 +255,7 @@
   <section id="v-code" class="dialog hidden">
     <div class="steps"><span class="done"></span><span class="done"></span><span></span></div>
     <h1>Bitte im Browser bestätigen</h1>
-    <p class="sub">Dein Browser hat GitLab geöffnet. Prüfe, dass dort <b>du</b> angemeldet bist, und klicke „Erlauben“.</p>
+    <p class="sub" data-en="Your browser has opened GitLab. Check that &lt;b&gt;you&lt;/b&gt; are signed in there, and click “Authorize”.">Dein Browser hat GitLab geöffnet. Prüfe, dass dort <b>du</b> angemeldet bist, und klicke „Erlauben“.</p>
     <div class="code" id="code">…</div>
     <p class="muted">Steht im Browser derselbe Code? Dann ist alles richtig.<br><span id="left"></span></p>
     <div class="row wrap-row mt-2"><button class="btn" id="copyLink">Adresse kopieren</button><span class="grow"></span><button class="btn" id="cancelLogin">Abbrechen</button></div>
@@ -215,7 +269,7 @@
       <span class="muted">Ablage:</span><b class="ellipsis grow" id="base"></b><button class="btn" id="chooseBase">Ändern…</button>
     </div>
     <div class="card" style="padding:0;overflow:hidden"><table id="pickTable"></table></div>
-    <p class="muted small">Ältere Fassungen bleiben auf dem Server und werden nur bei Bedarf geladen.</p>
+    <p class="muted small">Ältere Versionen bleiben auf dem Server und werden nur bei Bedarf geladen.</p>
     <div class="row mt-2"><button class="btn" id="pickLater">Später</button><span class="grow"></span><button class="btn primary" id="addBtn" disabled>Einrichten</button></div>
     <div class="err" id="pickErr"></div>
   </section>
@@ -226,11 +280,11 @@
   <aside class="side">
     <div class="brand"><img src="/mark.png" alt="">Synchronik</div>
     <nav>
-      <button class="nav" data-page="overview"><span class="ico">⌂</span>Übersicht<span class="count" id="navAttn"></span></button>
+      <button class="nav" data-page="overview"><span class="ico">⌂</span>Übersicht</button>
+      <button class="nav" data-page="notes"><span class="ico">◉</span>Benachrichtigungen<span class="count" id="navNotes"></span></button>
       <button class="nav" data-page="activity"><span class="ico">◷</span>Aktivität</button>
       <button class="nav dim" data-page="soon-history"><span class="ico">⑂</span>Verlauf<span class="count"><span class="badge soon">bald</span></span></button>
       <button class="nav dim" data-page="soon-files"><span class="ico">▤</span>Versionen<span class="count"><span class="badge soon">bald</span></span></button>
-      <button class="nav dim" data-page="soon-settings"><span class="ico">⚙︎</span>Einstellungen<span class="count"><span class="badge soon">bald</span></span></button>
       <h4>Ordner</h4>
       <div id="navFolders"></div>
       <button class="nav dim" id="navAdd"><span class="ico">＋</span>Ordner hinzufügen</button>
@@ -239,8 +293,9 @@
       <div class="avatar" id="accAvatar">?</div>
       <div class="grow">
         <div class="ellipsis" id="accName" style="font-weight:550"></div>
-        <div class="muted small wrap"><span id="accHost"></span> · <button class="link small" id="logoutBtn">Abmelden</button></div>
+        <div class="muted small ellipsis"><span id="accHost"></span><button class="link small hidden" id="logoutBtn">Abmelden</button></div>
       </div>
+      <button class="iconbtn" id="navSettings" title="Einstellungen" aria-label="Einstellungen"></button>
     </div>
   </aside>
 
@@ -282,7 +337,7 @@
       <div id="fPending"></div>
       <h3 class="row"><span class="grow">Letzte Änderungen</span><button class="link" id="fAllActivity" style="text-transform:none;letter-spacing:0;font-size:12px;font-weight:500">Alle anzeigen</button></h3>
       <div id="fRecent"><p class="muted">Lade …</p></div>
-      <h3>Ordner</h3>
+      <h3 data-en="Folder">Ordner</h3>
       <div class="card">
         <div class="row wrap-row"><p class="grow">Diesen Ordner nicht mehr synchronisieren. Der Ordner und seine Dateien bleiben auf diesem Rechner.</p>
           <button class="btn danger" id="fRemove">Entfernen…</button></div>
@@ -305,6 +360,49 @@
       <div class="err" id="aErr"></div>
     </section>
 
+    <!-- notifications: what happened that the user should know; read one by one or all -->
+    <section id="p-notes" class="hidden">
+      <div class="pagehead">
+        <div class="grow">
+          <h2>Benachrichtigungen</h2>
+          <p class="sub" id="nSub"></p>
+        </div>
+        <button class="btn" id="nAllRead">Alle ignorieren</button>
+      </div>
+      <div class="row mb-1"><label class="row small"><input type="checkbox" id="nUnreadOnly"> Nur offene</label></div>
+      <div id="nList"></div>
+      <div class="err" id="nErr"></div>
+    </section>
+
+    <!-- settings -->
+    <section id="p-settings" class="hidden">
+      <h2>Einstellungen</h2>
+      <p class="sub">Änderungen gelten sofort.</p>
+      <h3 class="row"><span class="grow">Ordner</span></h3>
+      <div class="card">
+        <div class="setrow"><label for="sFolder">Gilt für</label><select id="sFolder"></select></div>
+        <div class="setrow"><label for="sQuiet">Wartezeit vor dem Senden</label><select id="sQuiet"></select>
+          <p class="hint">So lange muss eine Datei unverändert sein, bevor sie gesendet wird. Verhindert halbfertige Zwischenstände.</p></div>
+        <div class="setrow"><label for="sInterval">Auf dem Server nachsehen</label><select id="sInterval"></select>
+          <p class="hint">Wie oft Synchronik nach Änderungen anderer schaut.</p></div>
+        <div class="setrow"><label for="sThreshold">Löschungen zurückhalten ab</label><span class="row"><input id="sThreshold" type="number" min="0" step="1" style="width:96px"><span class="muted small">Dateien auf einmal (0 = nie)</span></span>
+          <p class="hint">Werden so viele Dateien auf einmal gelöscht, fragt Synchronik erst nach.</p></div>
+        <div class="setrow"><span class="lbl">Benachrichtigen, wenn andere Dateien …</span>
+          <span class="row wrap-row"><label class="row small"><input type="checkbox" id="sNotifyAdded"> hinzufügen</label><label class="row small"><input type="checkbox" id="sNotifyModified"> ändern</label><label class="row small"><input type="checkbox" id="sNotifyDeleted"> löschen</label></span>
+          <p class="hint">Konflikte und Probleme meldet Synchronik immer.</p></div>
+        <div class="muted small" id="sSaved"></div>
+        <div class="err" id="sErr"></div>
+      </div>
+      <h3>App</h3>
+      <div class="card">
+        <div class="setrow"><label for="sLang">Sprache</label><select id="sLang"><option value="de">Deutsch</option><option value="en">English</option></select>
+          <p class="hint">Sprache dieser App auf diesem Rechner.</p></div>
+      </div>
+      <h3>Konto</h3>
+      <div class="card"><div class="row wrap-row"><p class="grow" id="sAccount"></p><button class="btn" id="sLogout">Abmelden</button></div></div>
+      <p class="muted small mt-1">Mit dem Rechner starten und Ablageort für neue Ordner folgen.</p>
+    </section>
+
     <!-- coming soon -->
     <section id="p-soon" class="hidden">
       <h2 id="soonTitle"></h2>
@@ -314,17 +412,97 @@
   </main>
 </div>
 
+<!-- conflict dialog: the valid version and a conflict version side by side, the user picks -->
+<div id="cfModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="cfTitle">
+  <div class="modal-panel">
+    <div class="modal-head"><h2 id="cfTitle">Konflikt lösen</h2><button class="iconbtn" id="cfClose" title="Schließen (später entscheiden)" aria-label="Schließen"></button></div>
+    <div class="muted small ellipsis" id="cfPath"></div>
+    <p class="wrap mt-1" id="cfWhy"></p>
+    <div class="versions mt-1" id="cfVersions"></div>
+    <div class="row center mt-1" id="cfBothRow"><button class="btn" id="cfBoth">Beide behalten</button></div>
+    <p class="muted small center mt-1" id="cfMore"></p>
+    <div class="err" id="cfErr"></div>
+  </div>
+</div>
+
 <div id="fatal" class="err" style="display:none;padding:12px"></div>
 <script>
   // Shows script errors instead of an empty window.
+  const fatalDe = /^de\b/i.test(navigator.language || "");
   const fatal = t => { const f = document.getElementById("fatal"); f.style.display = "block"; f.textContent += t + "\n"; };
-  addEventListener("error", e => fatal("Fehler: " + (e.message || e.target && e.target.src)), true);
-  addEventListener("unhandledrejection", e => fatal("Fehler: " + (e.reason && e.reason.message || e.reason)));
-  setTimeout(() => { if (!document.body.dataset.ready) fatal("Die Oberfläche konnte nicht starten."); }, 5000);
+  addEventListener("error", e => fatal((fatalDe ? "Fehler: " : "Error: ") + (e.message || e.target && e.target.src)), true);
+  addEventListener("unhandledrejection", e => fatal((fatalDe ? "Fehler: " : "Error: ") + (e.reason && e.reason.message || e.reason)));
+  setTimeout(() => { if (!document.body.dataset.ready) fatal(fatalDe ? "Die Oberfläche konnte nicht starten." : "The interface could not start."); }, 5000);
 </script>
 <script type="module">
 import { Call, Events, Clipboard } from "/wails/runtime.js";
 const call = (m, ...a) => Call.ByName("main.Synk." + m, ...a);
+
+// ---------- language ----------
+// German or English (setting "Sprache"; default: the computer's language). Strings in the
+// code are written in both languages with L(de, en); the static page is translated once at
+// startup with the table EN (exact text of text nodes and of title/placeholder/aria-label;
+// elements with mixed content carry their English HTML in data-en).
+let lang = "de";
+try { lang = (await call("Language")) === "en" ? "en" : "de"; } catch { lang = "de"; }
+const en = lang === "en";
+const L = (de, e) => (en ? e : de);
+const loc = en ? "en-GB" : "de-DE";
+document.documentElement.lang = lang;
+Events.On("language", () => location.reload());
+const EN = {
+  "Zuletzt": "Recent", "Jetzt senden": "Send now", "Pausieren": "Pause", "Öffnen": "Open",
+  "Willkommen bei Synchronik": "Welcome to Synchronik",
+  "Deine Dateien, sicher abgelegt und mit Versionsgeschichte – auf dem GitLab deiner Organisation.": "Your files, stored safely and with version history – on your organization’s GitLab.",
+  "GitLab deiner Organisation": "Your organization’s GitLab", "Kennung der Anwendung": "Application ID",
+  "Application ID – bekommst du von deinem Admin": "Application ID – ask your admin",
+  "Die „Application ID“ der Anwendung Synchronik deiner Organisation. Später kommt sie mit einem Einladungslink.": "The “Application ID” of your organization’s Synchronik application. Later it will come with an invitation link.",
+  "Zurück": "Back", "Im Browser anmelden": "Sign in with the browser",
+  "Bitte im Browser bestätigen": "Please confirm in your browser",
+  "Steht im Browser derselbe Code? Dann ist alles richtig.": "Does the browser show the same code? Then all is well.",
+  "Adresse kopieren": "Copy address", "Abbrechen": "Cancel",
+  "Welche Ordner möchtest du auf diesem Rechner haben?": "Which folders do you want on this computer?",
+  "Ablage:": "Location:", "Ändern…": "Change…",
+  "Ältere Versionen bleiben auf dem Server und werden nur bei Bedarf geladen.": "Older versions stay on the server and are only downloaded when needed.",
+  "Später": "Later", "Einrichten": "Set up",
+  "Übersicht": "Overview", "Benachrichtigungen": "Notifications", "Aktivität": "Activity", "Verlauf": "History",
+  "bald": "soon", "Versionen": "Versions", "Einstellungen": "Settings", "Ordner": "Folders",
+  "Ordner hinzufügen": "Add folder", "Abmelden": "Sign out", "Alle pausieren": "Pause all",
+  "Nur lesen": "Read only", "Im Finder zeigen": "Show in Finder", "Jetzt abgleichen": "Sync now",
+  "Du hast in diesem Ordner nur Lesezugriff. Änderungen anderer kommen an, eigene Änderungen werden nicht gesendet.": "You only have read access to this folder. Changes by others arrive, your own changes are not sent.",
+  "Noch nicht auf dem Server": "Not on the server yet", "Letzte Änderungen": "Recent changes", "Alle anzeigen": "Show all",
+  "Lade …": "Loading …",
+  "Diesen Ordner nicht mehr synchronisieren. Der Ordner und seine Dateien bleiben auf diesem Rechner.": "Stop synchronizing this folder. The folder and its files stay on this computer.",
+  "Entfernen…": "Remove…", "Wirklich nicht mehr synchronisieren?": "Really stop synchronizing?", "Ja, entfernen": "Yes, remove",
+  "Wer hat wann welche Dateien geändert – neueste zuerst.": "Who changed which files when – newest first.",
+  "Alle Ordner": "All folders", "Alle Personen": "All people", "Datei oder Person suchen …": "Search file or person …",
+  "Ältere laden": "Load older", "Alle ignorieren": "Ignore all", "Nur offene": "Open only",
+  "Änderungen gelten sofort.": "Changes apply immediately.", "Gilt für": "Applies to",
+  "Wartezeit vor dem Senden": "Wait before sending",
+  "So lange muss eine Datei unverändert sein, bevor sie gesendet wird. Verhindert halbfertige Zwischenstände.": "How long a file must stay unchanged before it is sent. Prevents sending half-finished work.",
+  "Auf dem Server nachsehen": "Check the server",
+  "Wie oft Synchronik nach Änderungen anderer schaut.": "How often Synchronik looks for changes by others.",
+  "Löschungen zurückhalten ab": "Hold back deletions from", "Dateien auf einmal (0 = nie)": "files at once (0 = never)",
+  "Werden so viele Dateien auf einmal gelöscht, fragt Synchronik erst nach.": "If this many files are deleted at once, Synchronik asks first.",
+  "Benachrichtigen, wenn andere Dateien …": "Notify me when others …",
+  "hinzufügen": "add files", "ändern": "change files", "löschen": "delete files",
+  "Konflikte und Probleme meldet Synchronik immer.": "Synchronik always reports conflicts and problems.",
+  "Sprache": "Language", "Sprache dieser App auf diesem Rechner.": "Language of this app on this computer.",
+  "Konto": "Account",
+  "Mit dem Rechner starten und Ablageort für neue Ordner folgen.": "Starting with the computer and a location for new folders will follow.",
+  "Kommt in einem der nächsten Schritte.": "Coming in one of the next steps.",
+  "Konflikt lösen": "Resolve conflict", "Schließen (später entscheiden)": "Close (decide later)", "Schließen": "Close",
+  "Beide behalten": "Keep both",
+};
+if (en) {
+  for (const el of document.querySelectorAll("[data-en]")) el.innerHTML = el.dataset.en;
+  const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n = w.nextNode(); n; n = w.nextNode()) {
+    const t = n.nodeValue.trim();
+    if (t && EN[t]) n.nodeValue = n.nodeValue.replace(t, EN[t]);
+  }
+  for (const a of ["title", "placeholder", "aria-label"]) for (const el of document.querySelectorAll(`[${a}]`)) { const t = el.getAttribute(a); if (EN[t]) el.setAttribute(a, EN[t]); }
+}
 const $ = id => document.getElementById(id);
 const isMain = new URLSearchParams(location.search).get("view") === "main";
 const copy = t => (Clipboard && Clipboard.SetText ? Clipboard.SetText(t) : navigator.clipboard.writeText(t));
@@ -334,61 +512,67 @@ const base = p => p.split(/[\\/]/).pop();
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 // ---------- words ----------
-const words = {
+const words = en ? {
+  synced: "synced", pending: "waiting", busy: "working", conflict: "conflict",
+  problem: "needs you", error: "error", offline: "offline", paused: "paused",
+  history_rewritten: "stopped", unknown: "not synced yet", locked: "working",
+} : {
   synced: "synchron", pending: "wartet", busy: "arbeitet", conflict: "Konflikt",
   problem: "braucht dich", error: "Fehler", offline: "offline", paused: "pausiert",
   history_rewritten: "angehalten", unknown: "noch nicht abgeglichen", locked: "arbeitet",
 };
-const pendingWords = { waiting: "wartet auf die Karenzzeit", ready: "geht mit dem nächsten Abgleich raus", unpushed: "gesichert, noch nicht gesendet", held: "Löschung zurückgehalten", blocked: "kann nicht gesendet werden" };
+const pendingWords = en ? { waiting: "waiting for the quiet time", ready: "goes out with the next sync", unpushed: "saved, not sent yet", held: "deletion held back", blocked: "cannot be sent" } : { waiting: "wartet auf die Karenzzeit", ready: "geht mit dem nächsten Abgleich raus", unpushed: "gesichert, noch nicht gesendet", held: "Löschung zurückgehalten", blocked: "kann nicht gesendet werden" };
 
 // Messages: severity (bad | warn | info | quiet), title and explanation. Unknown codes are shown as they are.
 function describe(m) {
-  const d = m.detail, p = m.path;
+  const d = m.detail, p = m.path, by = (m.params || {}).by;
   switch (m.code) {
-    case "conflict_copy_open": return { sev: "bad", title: `Konflikt bei ${base(d || p)}`, text: `Die Datei wurde gleichzeitig hier und anderswo geändert. Die andere Fassung hat den Namen behalten, die zweite liegt daneben als „${base(p)}“. Vergleiche beide, übernimm, was du brauchst, und lösche dann die Kopie.`, open: p };
-    case "conflict_copy_created": return { sev: "bad", title: `Konfliktkopie angelegt: ${base(d || p)}`, text: `Beide Fassungen sind erhalten.`, open: d };
-    case "deletions_held": return { sev: "warn", title: `${plural(+d || 0, "Löschung", "Löschungen")} zurückgehalten`, text: `So viele Löschungen auf einmal sind oft ein Versehen, z. B. ein verschobener Ordner. Sie gehen erst raus, wenn du bestätigst.`, deletions: true };
-    case "read_only_local_changes": return { sev: "info", title: `${plural(+d || 0, "Änderung bleibt", "Änderungen bleiben")} nur auf diesem Rechner`, text: `Andere sehen sie nicht. Eigene Fassungen speicherst du besser in einem Ordner, in dem du schreiben darfst.` };
-    case "read_only_local_commits": return { sev: "warn", title: `Lokale Sicherungen in einem Nur-Lese-Ordner`, text: `Hier wurden Änderungen gesichert, die nicht gesendet werden dürfen.` };
-    case "auth_failed": return { sev: "bad", title: `Anmeldung abgelaufen`, text: `GitLab nimmt die Anmeldung nicht mehr an. Bitte melde dich neu an.`, relogin: true };
-    case "push_denied": return { sev: "bad", title: `Keine Schreibrechte`, text: `GitLab lässt dich in diesem Ordner nichts ändern. Frag die Person, die das Repo verwaltet.` };
-    case "server_unreachable": return { sev: "quiet", title: `Server nicht erreichbar`, text: `Kein Netz oder GitLab ist nicht erreichbar. Synchronik versucht es weiter.` };
-    case "waiting_for_quiet_time": return { sev: "quiet", title: `${plural(+d || 0, "Änderung wartet", "Änderungen warten")} auf die Karenzzeit` };
-    case "paused_by_user": return { sev: "quiet", title: `Pausiert` };
-    case "git_lfs_missing": return { sev: "bad", title: `Git LFS fehlt`, text: `Ohne Git LFS kann Synchronik große Dateien nicht laden. Bitte Git LFS installieren.` };
-    case "folder_missing": return { sev: "bad", title: `Ordner nicht gefunden`, text: `Der Ordner wurde verschoben oder gelöscht. Synchronik rührt nichts an.` };
-    case "history_rewritten": return { sev: "bad", title: `Verlauf auf dem Server umgeschrieben`, text: `Auf dem Server wurde der Verlauf verändert. Synchronik hält zur Sicherheit an. Bitte wende dich an den Admin.` };
-    case "invalid_filename": return { sev: "warn", title: `Ungültiger Dateiname: ${base(p)}`, text: `Dieser Name ist nicht auf allen Systemen erlaubt. Bitte umbenennen.`, open: p };
-    case "file_too_large": return { sev: "warn", title: `Datei zu groß: ${base(p)}`, text: d ? `Größe ${d}.` : "", open: p };
-    case "update_deferred": return { sev: "quiet", title: `Neue Fassung wartet: ${base(p)}`, text: `Die Datei ist gerade geöffnet; sie wird aktualisiert, sobald du sie schließt.` };
-    case "case_collision": return { sev: "warn", title: `Namen unterscheiden sich nur in Groß-/Kleinschreibung`, text: d };
-    case "modified_file_kept": return { sev: "info", title: `Gelöschte Datei behalten: ${base(p)}`, text: `Sie wurde anderswo gelöscht, hier aber geändert. Deine Fassung bleibt erhalten.` };
-    case "foreign_git_operation": case "locked": return { sev: "quiet", title: `Anderes Programm arbeitet im Ordner` };
-    case "git_error": return { sev: "warn", title: `Technischer Fehler`, text: `Ein Git-Befehl ist gescheitert. Synchronik versucht es beim nächsten Abgleich erneut. Bleibt der Fehler, schick die Details an deinen Admin.`, details: [p, d].filter(Boolean).join("\n") };
-    default: return { sev: "warn", title: `Unbekannte Meldung (${m.code})`, text: `Synchronik meldet etwas, das diese Version der App noch nicht erklären kann.`, details: [m.code, p, d].filter(Boolean).join("\n") };
+    case "conflict_copy_open": return { sev: "bad", title: L(`Konflikt bei ${base(d || p)}`, `Conflict in ${base(d || p)}`), text: L(`Es gibt mehrere Versionen dieser Datei. Eine hat den Namen, die andere liegt daneben als „${base(p)}“. Entscheide, welche gelten soll – oder behalte beide.`, `There are several versions of this file. One has the name, the other sits next to it as “${base(p)}”. Decide which one counts – or keep both.`), resolve: d };
+    case "conflict_copy_created": return { sev: "bad", title: L(`Konflikt bei ${base(p)}`, `Conflict in ${base(p)}`), text: L(`Es gibt jetzt zwei Versionen dieser Datei, beide sind erhalten. Entscheide, welche gelten soll – oder behalte beide.`, `There are now two versions of this file, both are kept. Decide which one counts – or keep both.`), resolve: p };
+    case "deletion_conflict_open": return { sev: "bad", title: L(`Gelöscht oder behalten: ${base(p)}`, `Deleted or kept: ${base(p)}`), text: L(`${by || "Jemand"} hat die Datei gelöscht, sie wurde aber anderswo geändert. Die Änderung ist erhalten. Entscheide, ob die Datei bleiben soll.`, `${by || "Someone"} deleted the file, but it was changed elsewhere. The change is kept. Decide whether the file stays.`), resolve: p };
+    case "deletions_held": return { sev: "warn", title: L(`${plural(+d || 0, "Löschung", "Löschungen")} zurückgehalten`, `${plural(+d || 0, "deletion", "deletions")} held back`), text: L(`So viele Löschungen auf einmal sind oft ein Versehen, z. B. ein verschobener Ordner. Sie gehen erst raus, wenn du bestätigst.`, `So many deletions at once are often a mistake, e.g. a moved folder. They only go out once you confirm.`), deletions: true };
+    case "read_only_local_changes": return { sev: "info", title: L(`${plural(+d || 0, "Änderung bleibt", "Änderungen bleiben")} nur auf diesem Rechner`, `${plural(+d || 0, "change stays", "changes stay")} on this computer only`), text: L(`Andere sehen sie nicht. Eigene Versionen speicherst du besser in einem Ordner, in dem du schreiben darfst.`, `Others don’t see them. Better keep your own versions in a folder you can write to.`) };
+    case "read_only_local_commits": return { sev: "warn", title: L(`Lokale Sicherungen in einem Nur-Lese-Ordner`, `Local saves in a read-only folder`), text: L(`Hier wurden Änderungen gesichert, die nicht gesendet werden dürfen.`, `Changes were saved here that may not be sent.`) };
+    case "auth_failed": return { sev: "bad", title: L(`Anmeldung abgelaufen`, `Sign-in expired`), text: L(`GitLab nimmt die Anmeldung nicht mehr an. Bitte melde dich neu an.`, `GitLab no longer accepts the sign-in. Please sign in again.`), relogin: true };
+    case "push_denied": return { sev: "bad", title: L(`Keine Schreibrechte`, `No write access`), text: L(`GitLab lässt dich in diesem Ordner nichts ändern. Frag die Person, die das Repo verwaltet.`, `GitLab doesn’t let you change anything in this folder. Ask the person who manages the repo.`) };
+    case "server_unreachable": return { sev: "quiet", title: L(`Server nicht erreichbar`, `Server unreachable`), text: L(`Kein Netz oder GitLab ist nicht erreichbar. Synchronik versucht es weiter.`, `No network, or GitLab can’t be reached. Synchronik keeps trying.`) };
+    case "waiting_for_quiet_time": return { sev: "quiet", title: L(`${plural(+d || 0, "Änderung wartet", "Änderungen warten")} auf die Karenzzeit`, `${plural(+d || 0, "change waits", "changes wait")} for the quiet time`) };
+    case "paused_by_user": return { sev: "quiet", title: L(`Pausiert`, `Paused`) };
+    case "git_lfs_missing": return { sev: "bad", title: L(`Git LFS fehlt`, `Git LFS missing`), text: L(`Ohne Git LFS kann Synchronik große Dateien nicht laden. Bitte Git LFS installieren.`, `Without Git LFS, Synchronik can’t load large files. Please install Git LFS.`) };
+    case "folder_missing": return { sev: "bad", title: L(`Ordner nicht gefunden`, `Folder not found`), text: L(`Der Ordner wurde verschoben oder gelöscht. Synchronik rührt nichts an.`, `The folder was moved or deleted. Synchronik doesn’t touch anything.`) };
+    case "history_rewritten": return { sev: "bad", title: L(`Verlauf auf dem Server umgeschrieben`, `History rewritten on the server`), text: L(`Auf dem Server wurde der Verlauf verändert. Synchronik hält zur Sicherheit an. Bitte wende dich an den Admin.`, `The history was changed on the server. Synchronik stops to be safe. Please contact your admin.`) };
+    case "invalid_filename": return { sev: "warn", title: L(`Ungültiger Dateiname: ${base(p)}`, `Invalid file name: ${base(p)}`), text: L(`Dieser Name ist nicht auf allen Systemen erlaubt. Bitte umbenennen.`, `This name isn’t allowed on all systems. Please rename the file.`), open: p };
+    case "file_too_large": return { sev: "warn", title: L(`Datei zu groß: ${base(p)}`, `File too large: ${base(p)}`), text: d ? L(`Größe ${d}.`, `Size ${d}.`) : "", open: p };
+    case "update_merged": case "stale_save_merged": return { sev: "quiet", title: L(`Änderungen zusammengeführt: ${base(p)}`, `Changes merged: ${base(p)}`), text: L(`Die Datei wurde hier und anderswo an verschiedenen Stellen geändert. Beide Änderungen sind jetzt in der Datei.`, `The file was changed here and elsewhere in different places. Both changes are now in the file.`) };
+    case "update_deferred": return { sev: "quiet", title: L(`Neue Version wartet: ${base(p)}`, `New version waiting: ${base(p)}`), text: L(`Die Datei ist gerade geöffnet; sie wird aktualisiert, sobald du sie schließt.`, `The file is open right now; it will be updated as soon as you close it.`) };
+    case "case_collision": return { sev: "warn", title: L(`Namen unterscheiden sich nur in Groß-/Kleinschreibung`, `Names differ only in upper/lower case`), text: d };
+    case "modified_file_kept": return { sev: "quiet", title: L(`Gelöschte Datei behalten: ${base(p)}`, `Deleted file kept: ${base(p)}`), text: L(`Sie wurde anderswo gelöscht, hier aber geändert. Deine Version bleibt erhalten.`, `It was deleted elsewhere but changed here. Your version is kept.`) };
+    case "foreign_git_operation": case "locked": return { sev: "quiet", title: L(`Anderes Programm arbeitet im Ordner`, `Another program is working in the folder`) };
+    case "git_error": return { sev: "warn", title: L(`Technischer Fehler`, `Technical error`), text: L(`Ein Git-Befehl ist gescheitert. Synchronik versucht es beim nächsten Abgleich erneut. Bleibt der Fehler, schick die Details an deinen Admin.`, `A Git command failed. Synchronik tries again with the next sync. If the error stays, send the details to your admin.`), details: [p, d].filter(Boolean).join("\n") };
+    default: return { sev: "warn", title: L(`Unbekannte Meldung (${m.code})`, `Unknown message (${m.code})`), text: L(`Synchronik meldet etwas, das diese Version der App noch nicht erklären kann.`, `Synchronik reports something this version of the app can’t explain yet.`), details: [m.code, p, d].filter(Boolean).join("\n") };
   }
 }
 
 function ago(t) {
   const d = new Date(t); if (!t || isNaN(d) || d.getFullYear() < 2000) return "";
   const s = Math.round((Date.now() - d) / 1000);
-  if (s < 10) return "gerade eben";
-  if (s < 60) return `vor ${s} Sek.`;
-  if (s < 3600) return `vor ${Math.round(s / 60)} Min.`;
-  if (s < 86400) return `vor ${Math.round(s / 3600)} Std.`;
-  return d.toLocaleDateString("de-DE");
+  if (s < 10) return L("gerade eben", "just now");
+  if (s < 60) return L(`vor ${s} Sek.`, `${s} s ago`);
+  if (s < 3600) return L(`vor ${Math.round(s / 60)} Min.`, `${Math.round(s / 60)} min ago`);
+  if (s < 86400) return L(`vor ${Math.round(s / 3600)} Std.`, `${Math.round(s / 3600)} h ago`);
+  return d.toLocaleDateString(loc);
 }
 function until(t) {
   const s = Math.round((new Date(t) - Date.now()) / 1000);
   if (isNaN(s)) return "";
-  if (s <= 0) return "gleich";
+  if (s <= 0) return L("gleich", "soon");
   return `in ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
 // ---------- state ----------
 let st = { accounts: [], repos: [] }, pend = [];
 let mode = "app";          // main window: app | login | code | pick
-let page = "overview", folder = "";
+let page = "overview", folder = "", notes = [];
 let defaults = null, loginLink = "", baseFolder = "", lastRender = "", pickSkipped = false;
 document.body.dataset.ready = "1";
 
@@ -402,6 +586,7 @@ async function load() {
   defaults = defaults || await call("Defaults");
   st = await call("Status");
   try { pend = (await call("Pending")) || []; } catch { pend = []; }
+  if (isMain) { try { notes = (await call("Notifications")) || []; } catch { notes = notes || []; } }
 }
 
 async function tick() {
@@ -423,16 +608,16 @@ function renderPop() {
   const list = $("popList");
   if (!a && !st.repos.length) {
     $("popSummary").textContent = "";
-    list.innerHTML = `<div class="pad"><p class="mb-1">Synchronik ist noch nicht eingerichtet.</p><button class="btn primary" id="popSetup">Einrichten…</button></div>`;
+    list.innerHTML = `<div class="pad"><p class="mb-1">${L("Synchronik ist noch nicht eingerichtet.", "Synchronik is not set up yet.")}</p><button class="btn primary" id="popSetup">${L("Einrichten…", "Set up…")}</button></div>`;
     $("popSetup").onclick = () => call("ShowMain");
   } else {
-    const attn = st.repos.reduce((n, r) => n + (r.messages || []).filter(m => ["bad", "warn"].includes(describe(m).sev)).length, 0);
-    $("popSummary").textContent = attn ? `${plural(attn, "Sache braucht", "Sachen brauchen")} dich` : st.repos.every(r => r.status === "synced") ? "Alles synchron" : st.watching ? "Synchronisation läuft" : "Synchronisation startet …";
+    const attn = st.repos.reduce((n, r) => n + needsUser(r).length, 0);
+    $("popSummary").textContent = attn ? L(`${plural(attn, "Sache braucht", "Sachen brauchen")} dich`, `${plural(attn, "thing needs", "things need")} you`) : st.repos.every(r => r.status === "synced") ? L("Alles synchron", "All synced") : st.watching ? L("Synchronisation läuft", "Syncing") : L("Synchronisation startet …", "Sync is starting …");
     list.innerHTML = "";
     for (const r of st.repos) {
       const el = document.createElement("div");
       const n = pendingOf(r.repo).filter(sendable).length;
-      el.innerHTML = `<div class="item" title="Doppelklick: im Finder zeigen"><span class="dot st-${r.status}"></span><span class="grow ellipsis">${esc(base(r.repo))}</span><span class="muted small">${r.status === "pending" && n ? plural(n, "Datei wartet", "Dateien warten") : esc(words[r.status] || r.status)}${r.read_only ? " · nur lesen" : ""}</span></div>`;
+      el.innerHTML = `<div class="item" title="${L("Doppelklick: im Finder zeigen", "Double-click: show in Finder")}"><span class="dot st-${r.status}"></span><span class="grow ellipsis">${esc(base(r.repo))}</span><span class="muted small">${r.status === "pending" && n ? L(plural(n, "Datei wartet", "Dateien warten"), plural(n, "file waiting", "files waiting")) : esc(words[r.status] || r.status)}${r.read_only ? L(" · nur lesen", " · read only") : ""}</span></div>`;
       for (const m of r.messages || []) {
         const d = describe(m);
         if (d.sev === "bad" || d.sev === "warn") el.insertAdjacentHTML("beforeend", `<div class="msg">${esc(d.title)}</div>`);
@@ -444,13 +629,13 @@ function renderPop() {
   loadRecent();
   const n = pend.filter(sendable).length;
   $("popPush").disabled = !n;
-  $("popPush").textContent = n ? `Jetzt senden (${n})` : "Jetzt senden";
+  $("popPush").textContent = n ? L(`Jetzt senden (${n})`, `Send now (${n})`) : L("Jetzt senden", "Send now");
   const paused = st.repos.length && st.repos.every(r => r.status === "paused");
-  $("popPause").textContent = paused ? "Fortsetzen" : "Pausieren";
+  $("popPause").textContent = paused ? L("Fortsetzen", "Resume") : L("Pausieren", "Pause");
   $("popPause").disabled = !st.repos.length;
   $("popErr").textContent = "";
 }
-$("popPush").onclick = async e => { e.target.disabled = true; e.target.textContent = "Sende …"; try { await call("PushNow"); } catch (x) { $("popErr").textContent = errText(x); } tick(); };
+$("popPush").onclick = async e => { e.target.disabled = true; e.target.textContent = L("Sende …", "Sending …"); try { await call("PushNow"); } catch (x) { $("popErr").textContent = errText(x); } tick(); };
 $("popPause").onclick = async () => { const p = st.repos.every(r => r.status === "paused"); await call("SetPaused", !p); tick(); };
 $("popOpen").onclick = () => call("ShowMain");
 
@@ -462,56 +647,80 @@ function showMode(m) {
   for (const v of ["login", "code", "pick"]) $("v-" + v).classList.toggle("hidden", m !== v);
 }
 
-function go(p, f = "") { page = p; folder = f; lastRender = ""; renderApp(); $("content").scrollTop = 0; }
+function go(p, f = "") { page = p; folder = f; lastRender = ""; if (p === "settings") sets.list = null; renderApp(); $("content").scrollTop = 0; }
 document.querySelectorAll(".nav[data-page]").forEach(b => b.onclick = () => go(b.dataset.page));
 $("navAdd").onclick = () => startPick();
 
 function renderApp() {
   showMode("app");
-  const key = JSON.stringify([st, pend, page, folder, Math.floor(Date.now() / 10000)]);
+  const key = JSON.stringify([st, pend, notes, page, folder, Math.floor(Date.now() / 10000)]);
   if (key === lastRender) return;
   lastRender = key;
 
   // sidebar
   document.querySelectorAll(".nav[data-page]").forEach(b => b.classList.toggle("on", b.dataset.page === page));
-  const attnAll = st.repos.flatMap(r => (r.messages || []).map(describe)).filter(d => d.sev === "bad" || d.sev === "warn").length;
-  $("navAttn").textContent = attnAll ? "!" + attnAll : "";
-  $("navAttn").className = "count" + (attnAll ? " bad" : "");
+  $("navSettings").classList.toggle("on", page === "settings");
+  pruneResolving();
+  const unread = shownNotes().filter(n => !n.ignored).length;
+  $("navNotes").textContent = unread || "";
+  $("navNotes").className = "count" + (unread ? " accent" : "");
   const nf = $("navFolders");
   nf.innerHTML = "";
   for (const r of st.repos) {
     const b = document.createElement("button");
     b.className = "nav" + (page === "folder" && folder === r.repo ? " on" : "");
     const n = pendingOf(r.repo).filter(sendable).length;
-    const bad = (r.messages || []).some(m => describe(m).sev === "bad");
-    b.innerHTML = `<span class="ico"><span class="dot st-${r.status}"></span></span><span class="ellipsis">${esc(base(r.repo))}</span>${r.read_only && !bad ? '<span class="badge ro">nur lesen</span>' : `<span class="count ${bad ? "bad" : ""}">${bad ? "!" : n || ""}</span>`}`;
+    const bad = needsUser(r).some(m => describe(m).sev === "bad");
+    b.innerHTML = `<span class="ico"><span class="dot st-${r.status}"></span></span><span class="ellipsis">${esc(base(r.repo))}</span>${r.read_only && !bad ? `<span class="badge ro">${L("nur lesen", "read only")}</span>` : `<span class="count ${bad ? "bad" : ""}">${bad ? "!" : n || ""}</span>`}`;
     b.title = r.repo;
     b.onclick = () => go("folder", r.repo);
     nf.appendChild(b);
   }
   const a = account();
   $("accAvatar").textContent = a ? (a.name || a.username || "?").trim()[0].toUpperCase() : "?";
-  $("accName").textContent = a ? (a.name || a.username) : "Nicht angemeldet";
+  $("accName").textContent = a ? (a.name || a.username) : L("Nicht angemeldet", "Not signed in");
   $("accHost").textContent = a ? new URL(a.url).host : "";
-  $("logoutBtn").textContent = a ? "Abmelden" : "Anmelden";
+  $("logoutBtn").textContent = a ? L("Abmelden", "Sign out") : L("Anmelden", "Sign in");
 
-  for (const s of ["overview", "folder", "activity", "soon"]) $("p-" + s).classList.toggle("hidden", !(page === s || (s === "soon" && page.startsWith("soon-"))));
+  for (const s of ["overview", "folder", "activity", "notes", "settings", "soon"]) $("p-" + s).classList.toggle("hidden", !(page === s || (s === "soon" && page.startsWith("soon-"))));
   if (page === "overview") renderOverview();
   else if (page === "folder") { renderFolder(); loadActivity(); }
   else if (page === "activity") { fillActivityFilters(); loadActivity(); }
+  else if (page === "notes") renderNotes();
+  else if (page === "settings") renderSettings();
   else renderSoon();
 }
+
+// One card per conflicted file, even if it has several other versions; decisions being
+// carried out are hidden.
+function attnMessages(r) {
+  const seen = new Set();
+  return (r.messages || []).filter(m => { const f = describe(m).resolve; if (!f) return true; if (seen.has(f) || isResolving(r.repo, f)) return false; seen.add(f); return true; });
+}
+// Notifications that belong to a conflict card; the card is "ignored" when all of them are.
+const notesFor = (repo, path) => notes.filter(n => n.repo === repo && describe(n).resolve === path);
+const ignoredConflict = (r, m) => { const f = describe(m).resolve; const ns = f ? notesFor(r.repo, f) : []; return ns.length > 0 && ns.every(n => n.ignored); };
+// Messages that still need the user (ignored conflicts do not count).
+const needsUser = r => attnMessages(r).filter(m => ["bad", "warn"].includes(describe(m).sev) && !ignoredConflict(r, m));
 
 function attnCard(r, m, withFolder) {
   const d = describe(m);
   const el = document.createElement("div");
   el.className = `card attn-${d.sev === "bad" ? "bad" : d.sev === "warn" ? "warn" : "info"}`;
-  el.innerHTML = `<div class="row"><b class="grow wrap">${withFolder ? esc(base(r.repo)) + ": " : ""}${esc(d.title)}</b>${d.sev === "bad" ? '<span class="badge err">braucht dich</span>' : d.sev === "warn" ? '<span class="badge warn">bitte ansehen</span>' : ""}</div>${d.text ? `<p class="wrap">${esc(d.text)}</p>` : ""}<div class="actions"></div><div class="err"></div>`;
+  const ignored = ignoredConflict(r, m);
+  if (ignored) el.className = "card attn-info ignored";
+  el.innerHTML = `<div class="row"><b class="grow wrap">${withFolder ? esc(base(r.repo)) + ": " : ""}${esc(d.title)}</b>${ignored ? `<span class="badge">${L("ignoriert", "ignored")}</span>` : d.sev === "bad" ? `<span class="badge err">${L("braucht dich", "needs you")}</span>` : d.sev === "warn" ? `<span class="badge warn">${L("bitte ansehen", "please look")}</span>` : ""}<span class="icons"></span></div>${d.text ? `<p class="wrap">${esc(d.text)}</p>` : ""}<div class="actions"></div><div class="err"></div>`;
+  if (d.resolve) {
+    const ic = el.querySelector(".icons");
+    ic.appendChild(iconBtn("wrench", L("Auflösen", "Resolve"), () => openConflict(r.repo, d.resolve), "go"));
+    const open = notesFor(r.repo, d.resolve).filter(n => !n.ignored);
+    if (open.length) ic.appendChild(iconBtn("eyeOff", L("Ignorieren", "Ignore"), () => ignore(open.map(n => n.id))));
+  }
   const act = el.querySelector(".actions"), err = el.querySelector(".err");
   const btn = (label, fn, cls = "") => { const b = document.createElement("button"); b.className = "btn " + cls; b.textContent = label; b.onclick = async () => { b.disabled = true; try { await fn(); err.textContent = ""; } catch (x) { err.textContent = errText(x); } b.disabled = false; lastRender = ""; tick(); }; act.appendChild(b); };
-  if (d.open) btn("Im Finder zeigen", () => call("OpenFolder", (r.repo + "/" + d.open).replace(/\/[^/]*$/, "")));
-  if (d.deletions) { btn("Löschen bestätigen", () => call("Deletions", r.repo, "confirm")); btn("Dateien wiederherstellen", () => call("Deletions", r.repo, "revert")); }
-  if (d.relogin) btn("Neu anmelden", async () => startLogin(), "primary");
+  if (d.open) btn(L("Im Finder zeigen", "Show in Finder"), () => call("OpenFolder", (r.repo + "/" + d.open).replace(/\/[^/]*$/, "")));
+  if (d.deletions) { btn(L("Löschen bestätigen", "Confirm deletion"), () => call("Deletions", r.repo, "confirm")); btn(L("Dateien wiederherstellen", "Restore files"), () => call("Deletions", r.repo, "revert")); }
+  if (d.relogin) btn(L("Neu anmelden", "Sign in again"), async () => startLogin(), "primary");
   if (d.details) {
     const det = document.createElement("details");
     det.className = "tech";
@@ -519,8 +728,8 @@ function attnCard(r, m, withFolder) {
     det.querySelector("pre").textContent = d.details;
     el.insertBefore(det, act);
     const c = document.createElement("button");
-    c.className = "btn"; c.textContent = "Details kopieren";
-    c.onclick = async () => { await copy(d.details); c.textContent = "Kopiert ✓"; setTimeout(() => c.textContent = "Details kopieren", 1500); };
+    c.className = "btn"; c.textContent = L("Details kopieren", "Copy details");
+    c.onclick = async () => { await copy(d.details); c.textContent = L("Kopiert ✓", "Copied ✓"); setTimeout(() => c.textContent = L("Details kopieren", "Copy details"), 1500); };
     act.appendChild(c);
   }
   if (!act.children.length) act.remove();
@@ -532,37 +741,50 @@ function renderOverview() {
   const n = pend.filter(sendable).length;
   const synced = st.repos.filter(r => r.status === "synced").length;
   $("ovSub").textContent = [
-    st.watching ? "Synchronisation läuft" : "Synchronisation startet …",
-    `${synced} von ${plural(st.repos.length, "Ordner", "Ordnern")} synchron`,
-    a ? `angemeldet bei ${new URL(a.url).host}` : "",
+    st.watching ? L("Synchronisation läuft", "Syncing") : L("Synchronisation startet …", "Sync is starting …"),
+    L(`${synced} von ${plural(st.repos.length, "Ordner", "Ordnern")} synchron`, `${synced} of ${plural(st.repos.length, "folder", "folders")} synced`),
+    a ? L(`angemeldet bei ${new URL(a.url).host}`, `signed in at ${new URL(a.url).host}`) : "",
   ].filter(Boolean).join(" · ");
 
+  // Only a pointer to the notifications: the details live there and on the folder pages.
+  // Exception: an expired login concerns every folder and can only be fixed here.
   const box = $("ovAttn");
   box.innerHTML = "";
-  for (const r of st.repos) for (const m of r.messages || []) if (["bad", "warn"].includes(describe(m).sev)) box.appendChild(attnCard(r, m, true));
+  const open = shownNotes().filter(n => !n.ignored).length;
+  const conflicts = st.repos.reduce((k, r) => k + attnMessages(r).filter(m => describe(m).resolve && !ignoredConflict(r, m)).length, 0);
+  if (open || conflicts) {
+    const parts = [conflicts ? L(plural(conflicts, "Konflikt", "Konflikte"), plural(conflicts, "conflict", "conflicts")) : "", open ? L(plural(open, "offene Benachrichtigung", "offene Benachrichtigungen"), plural(open, "open notification", "open notifications")) : ""].filter(Boolean);
+    const el = document.createElement("div");
+    el.className = "card row " + (conflicts ? "attn-bad" : "attn-warn");
+    el.innerHTML = `<span class="grow">${esc(parts.join(" · "))}</span><button class="btn" id="ovNotes">${L("Ansehen", "View")}</button>`;
+    el.querySelector("button").onclick = () => go("notes");
+    box.appendChild(el);
+  }
+  const relogin = new Set();
+  for (const r of st.repos) for (const m of attnMessages(r)) { const d = describe(m); if (d.relogin && !relogin.has(m.code)) { relogin.add(m.code); box.appendChild(attnCard(r, m, false)); } }
 
   const t = $("ovTable");
-  t.innerHTML = `<tr><th style="width:36%">Ordner</th><th style="width:28%">Zustand</th><th>Nicht gesendet</th><th class="wide-only" style="width:110px"></th></tr>`;
+  t.innerHTML = `<tr><th style="width:36%">${L("Ordner", "Folder")}</th><th style="width:28%">${L("Zustand", "State")}</th><th>${L("Nicht gesendet", "Not sent")}</th><th class="wide-only" style="width:110px"></th></tr>`;
   for (const r of st.repos) {
     const p = pendingOf(r.repo), s = p.filter(sendable);
     const tr = document.createElement("tr");
     tr.className = "click";
-    tr.innerHTML = `<td><div class="row"><b class="ellipsis">${esc(base(r.repo))}</b>${r.read_only ? '<span class="badge ro">Nur lesen</span>' : ""}</div><div class="muted small ellipsis">${esc(short(r.repo))}</div></td>
+    tr.innerHTML = `<td><div class="row"><b class="ellipsis">${esc(base(r.repo))}</b>${r.read_only ? `<span class="badge ro">${L("Nur lesen", "Read only")}</span>` : ""}</div><div class="muted small ellipsis">${esc(short(r.repo))}</div></td>
       <td><div class="row"><span class="dot st-${r.status}"></span><span class="ellipsis">${esc(words[r.status] || r.status)}</span></div><div class="muted small">${esc(ago(r.time))}</div></td>
-      <td class="ellipsis">${s.length ? plural(s.length, "Datei", "Dateien") : r.read_only && p.length ? `<span class="muted" title="Nur Lesezugriff: wird nicht gesendet">${plural(p.length, "Datei", "Dateien")} nur hier</span>` : '<span class="muted">–</span>'}</td>
-      <td class="wide-only" style="text-align:right"><button class="btn">Im Finder</button></td>`;
+      <td class="ellipsis">${s.length ? L(plural(s.length, "Datei", "Dateien"), plural(s.length, "file", "files")) : r.read_only && p.length ? `<span class="muted" title="${L("Nur Lesezugriff: wird nicht gesendet", "Read access only: not sent")}">${L(plural(p.length, "Datei", "Dateien") + " nur hier", plural(p.length, "file", "files") + " only here")}</span>` : '<span class="muted">–</span>'}</td>
+      <td class="wide-only" style="text-align:right"><button class="btn">${L("Im Finder", "In Finder")}</button></td>`;
     tr.onclick = () => go("folder", r.repo);
     tr.querySelector("button").onclick = e => { e.stopPropagation(); call("OpenFolder", r.repo); };
     t.appendChild(tr);
   }
-  if (!st.repos.length) t.innerHTML = `<tr><td class="muted pad">Noch keine Ordner. <button class="link" id="ovAdd">Ordner hinzufügen</button></td></tr>`;
+  if (!st.repos.length) t.innerHTML = `<tr><td class="muted pad">${L("Noch keine Ordner.", "No folders yet.")} <button class="link" id="ovAdd">${L("Ordner hinzufügen", "Add folder")}</button></td></tr>`;
   if ($("ovAdd")) $("ovAdd").onclick = () => startPick();
   $("ovPush").disabled = !n;
-  $("ovPush").textContent = n ? `Jetzt senden (${n})` : "Jetzt senden";
+  $("ovPush").textContent = n ? L(`Jetzt senden (${n})`, `Send now (${n})`) : L("Jetzt senden", "Send now");
   const paused = st.repos.length && st.repos.every(r => r.status === "paused");
-  $("ovPause").textContent = paused ? "Alle fortsetzen" : "Alle pausieren";
+  $("ovPause").textContent = paused ? L("Alle fortsetzen", "Resume all") : L("Alle pausieren", "Pause all");
 }
-$("ovPush").onclick = async e => { e.target.disabled = true; e.target.textContent = "Sende …"; try { await call("PushNow"); $("ovErr").textContent = ""; } catch (x) { $("ovErr").textContent = errText(x); } tick(); };
+$("ovPush").onclick = async e => { e.target.disabled = true; e.target.textContent = L("Sende …", "Sending …"); try { await call("PushNow"); $("ovErr").textContent = ""; } catch (x) { $("ovErr").textContent = errText(x); } tick(); };
 $("ovPause").onclick = async () => { const p = st.repos.every(r => r.status === "paused"); try { await call("SetPaused", !p); } catch (x) { $("ovErr").textContent = errText(x); } tick(); };
 
 function renderFolder() {
@@ -573,27 +795,27 @@ function renderFolder() {
   $("fPath").title = r.repo;
   $("fDot").className = `dot st-${r.status}`;
   $("fState").textContent = words[r.status] || r.status;
-  $("fTime").textContent = r.time ? `zuletzt abgeglichen ${ago(r.time)}` : "";
+  $("fTime").textContent = r.time ? L(`zuletzt abgeglichen ${ago(r.time)}`, `last synced ${ago(r.time)}`) : "";
   const p = pendingOf(r.repo), s = p.filter(sendable);
   $("fRO").classList.toggle("hidden", !r.read_only);
   $("fROText").classList.toggle("hidden", !r.read_only);
-  $("fPendingHead").textContent = r.read_only ? "Nur auf diesem Rechner" : "Noch nicht auf dem Server";
+  $("fPendingHead").textContent = r.read_only ? L("Nur auf diesem Rechner", "Only on this computer") : L("Noch nicht auf dem Server", "Not on the server yet");
   $("fPush").disabled = !s.length;
-  $("fPush").textContent = s.length ? `Jetzt senden (${s.length})` : "Jetzt senden";
-  $("fPush").title = r.read_only ? "Nur Lesezugriff: aus diesem Ordner wird nichts gesendet." : s.length ? "" : "Nichts zu senden.";
+  $("fPush").textContent = s.length ? L(`Jetzt senden (${s.length})`, `Send now (${s.length})`) : L("Jetzt senden", "Send now");
+  $("fPush").title = r.read_only ? L("Nur Lesezugriff: aus diesem Ordner wird nichts gesendet.", "Read access only: nothing is sent from this folder.") : s.length ? "" : L("Nichts zu senden.", "Nothing to send.");
   $("fSync").disabled = r.status === "paused";
-  $("fSync").title = r.status === "paused" ? "Der Ordner ist pausiert." : "";
-  $("fPause").textContent = r.status === "paused" ? "Fortsetzen" : "Pausieren";
+  $("fSync").title = r.status === "paused" ? L("Der Ordner ist pausiert.", "The folder is paused.") : "";
+  $("fPause").textContent = r.status === "paused" ? L("Fortsetzen", "Resume") : L("Pausieren", "Pause");
 
   const box = $("fAttn");
   box.innerHTML = "";
-  for (const m of r.messages || []) if (describe(m).sev !== "quiet" || m.code === "server_unreachable") box.appendChild(attnCard(r, m, false));
+  for (const m of attnMessages(r)) if (describe(m).sev !== "quiet" || m.code === "server_unreachable") box.appendChild(attnCard(r, m, false));
 
   const pe = $("fPending");
-  if (!p.length) pe.innerHTML = `<p class="muted">${r.read_only ? "Keine lokalen Änderungen." : "Alles ist auf dem Server."}</p>`;
+  if (!p.length) pe.innerHTML = `<p class="muted">${r.read_only ? L("Keine lokalen Änderungen.", "No local changes.") : L("Alles ist auf dem Server.", "Everything is on the server.")}</p>`;
   else {
-    pe.innerHTML = `<table class="card"><tr><th>Datei</th><th style="width:42%">Stand</th></tr>${p.map(f =>
-      `<tr><td class="ellipsis" title="${esc(f.path)}">${esc(f.path)}</td><td class="muted small">${esc(r.read_only && f.state === "blocked" ? "wird nicht gesendet" : pendingWords[f.state] || f.state)}${f.state === "waiting" && f.ready_at ? " · " + until(f.ready_at) : ""}</td></tr>`).join("")}</table>`;
+    pe.innerHTML = `<table class="card"><tr><th>${L("Datei", "File")}</th><th style="width:42%">${L("Stand", "State")}</th></tr>${p.map(f =>
+      `<tr><td class="ellipsis" title="${esc(f.path)}">${esc(f.path)}</td><td class="muted small">${esc(r.read_only && f.state === "blocked" ? L("wird nicht gesendet", "not sent") : pendingWords[f.state] || f.state)}${f.state === "waiting" && f.ready_at ? " · " + until(f.ready_at) : ""}</td></tr>`).join("")}</table>`;
   }
 }
 const folderAction = (fn, label) => async e => {
@@ -603,8 +825,8 @@ const folderAction = (fn, label) => async e => {
   b.textContent = old; b.disabled = false; lastRender = ""; tick();
 };
 $("fFinder").onclick = () => call("OpenFolder", folder);
-$("fSync").onclick = folderAction(() => call("SyncFolder", folder), "Gleiche ab …");
-$("fPush").onclick = folderAction(() => call("PushFolder", folder), "Sende …");
+$("fSync").onclick = folderAction(() => call("SyncFolder", folder), L("Gleiche ab …", "Syncing …"));
+$("fPush").onclick = folderAction(() => call("PushFolder", folder), L("Sende …", "Sending …"));
 $("fPause").onclick = folderAction(() => call("SetFolderPaused", folder, st.repos.find(x => x.repo === folder)?.status !== "paused"), "…");
 $("fRemove").onclick = () => $("fRemoveAsk").classList.remove("hidden");
 $("fRemoveNo").onclick = () => $("fRemoveAsk").classList.add("hidden");
@@ -615,7 +837,7 @@ $("fRemoveYes").onclick = async () => {
 
 // ---------- activity ----------
 // Entries come from "synk log --json". The page loads again when a folder's head changes.
-const act = { key: "", entries: [], limit: 200, token: 0 };
+const act = { key: "", entries: [], limit: 100, token: 0 };
 const recent = { key: "", entries: [] };     // menu bar panel
 const headsKey = () => st.repos.map(r => r.repo + ":" + (r.head || "")).join("|");
 const asList = x => (typeof x === "string" ? JSON.parse(x) : x) || [];
@@ -644,19 +866,19 @@ function fillActivityFilters() {
   const sel = $("aFolder"), cur = sel.value;
   const opts = [""].concat(st.repos.map(r => r.repo));
   if ([...sel.options].map(o => o.value).join("|") !== opts.join("|")) {
-    sel.innerHTML = opts.map(r => `<option value="${esc(r)}">${r ? esc(base(r)) : "Alle Ordner"}</option>`).join("");
+    sel.innerHTML = opts.map(r => `<option value="${esc(r)}">${r ? esc(base(r)) : L("Alle Ordner", "All folders")}</option>`).join("");
     sel.value = opts.includes(cur) ? cur : "";
   }
 }
-$("aFolder").onchange = () => { act.limit = 200; loadActivity(); };
+$("aFolder").onchange = () => { act.limit = 100; loadActivity(); };
 $("aPerson").onchange = () => renderActivity();
 $("aSearch").oninput = () => renderActivity();
-$("aMore").onclick = () => { act.limit += 200; loadActivity(); };
+$("aMore").onclick = () => { act.limit += 100; loadActivity(); };
 $("fAllActivity").onclick = () => { go("activity"); fillActivityFilters(); $("aFolder").value = folder || $("aFolder").value; act.key = ""; loadActivity(); };
 
 const isMe = e => { const a = account(); return !!a && (e.author === a.name || e.author === a.username); };
 const hidden = p => p === ".gitattributes" || p === ".synchronik.json";
-const verbs = { added: "hinzugefügt", modified: "geändert", deleted: "gelöscht", renamed: "umbenannt" };
+const verbs = en ? { added: "added", modified: "changed", deleted: "deleted", renamed: "renamed" } : { added: "hinzugefügt", modified: "geändert", deleted: "gelöscht", renamed: "umbenannt" };
 const icons = { added: "+", modified: "✎", deleted: "−", renamed: "→" };
 
 function avatarColor(name) {
@@ -666,28 +888,29 @@ function avatarColor(name) {
 
 // sentence describes an entry: "Anna hat Angebot.txt geändert", "Du hast 3 Dateien gelöscht".
 function sentence(e) {
-  const me = isMe(e), who = `<b>${me ? "Du" : esc(e.author)}</b>`, hat = me ? "hast" : "hat";
+  const me = isMe(e), who = `<b>${me ? L("Du", "You") : esc(e.author)}</b>`, hat = me ? "hast" : "hat";
   const files = e.files || [], n = e.files_total || files.length;
-  if (e.kind === "conflict") return `${who} – <b class="k">Konflikt</b>: ${e.conflicts ? plural(e.conflicts, "Konfliktkopie", "Konfliktkopien") : "Konfliktkopie"} angelegt, beide Fassungen sind erhalten`;
-  if (n && files.every(f => hidden(f.path))) return files.some(f => f.path === ".synchronik.json") ? `${who} ${hat} die Einstellungen des Ordners geändert` : `${who} ${hat} den Ordner eingerichtet`;
-  if (n === 1) return `${who} ${hat} <b>${esc(base(files[0].path))}</b> ${verbs[files[0].change] || "geändert"}`;
+  if (e.kind === "conflict") return L(`${who} – <b class="k">Konflikt</b>: ${e.conflicts ? plural(e.conflicts, "Konfliktkopie", "Konfliktkopien") : "Konfliktkopie"} angelegt, beide Versionen sind erhalten`,
+    `${who} – <b class="k">conflict</b>: ${e.conflicts ? plural(e.conflicts, "conflict copy", "conflict copies") : "conflict copy"} created, both versions are kept`);
+  if (n && files.every(f => hidden(f.path))) return files.some(f => f.path === ".synchronik.json") ? L(`${who} ${hat} die Einstellungen des Ordners geändert`, `${who} changed the folder’s settings`) : L(`${who} ${hat} den Ordner eingerichtet`, `${who} set up the folder`);
+  if (n === 1) return L(`${who} ${hat} <b>${esc(base(files[0].path))}</b> ${verbs[files[0].change] || "geändert"}`, `${who} ${verbs[files[0].change] || "changed"} <b>${esc(base(files[0].path))}</b>`);
   const kinds = new Set(files.map(f => f.change));
-  if (kinds.size === 1) return `${who} ${hat} ${n} Dateien ${verbs[[...kinds][0]]}`;
-  return `${who} ${hat} ${n} Dateien geändert`;
+  if (kinds.size === 1) return L(`${who} ${hat} ${n} Dateien ${verbs[[...kinds][0]]}`, `${who} ${verbs[[...kinds][0]]} ${n} files`);
+  return L(`${who} ${hat} ${n} Dateien geändert`, `${who} changed ${n} files`);
 }
 function counts(e) {
   const c = {};
   for (const f of e.files || []) c[f.change] = (c[f.change] || 0) + 1;
-  const words = { added: "neu", modified: "geändert", deleted: "gelöscht", renamed: "umbenannt" };
+  const words = en ? { added: "new", modified: "changed", deleted: "deleted", renamed: "renamed" } : { added: "neu", modified: "geändert", deleted: "gelöscht", renamed: "umbenannt" };
   return Object.keys(words).filter(k => c[k]).map(k => `${c[k]} ${words[k]}`).join(", ");
 }
 function dayLabel(d) {
   const t = new Date(); t.setHours(0, 0, 0, 0);
   const x = new Date(d); x.setHours(0, 0, 0, 0);
   const diff = Math.round((t - x) / 86400000);
-  if (diff === 0) return "Heute";
-  if (diff === 1) return "Gestern";
-  return x.toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long", year: x.getFullYear() === t.getFullYear() ? undefined : "numeric" });
+  if (diff === 0) return L("Heute", "Today");
+  if (diff === 1) return L("Gestern", "Yesterday");
+  return x.toLocaleDateString(loc, { weekday: "long", day: "numeric", month: "long", year: x.getFullYear() === t.getFullYear() ? undefined : "numeric" });
 }
 
 // entryEl renders one entry; showFolder adds the folder name (activity of all folders).
@@ -698,12 +921,11 @@ function entryEl(e, showFolder, max = 4) {
   const meta = [
     showFolder ? esc(base(e.repo)) : "",
     (e.files_total || 0) > 1 && new Set((e.files || []).map(f => f.change)).size > 1 && (e.files || []).length === e.files_total ? counts(e) : "",
-    e.kind === "" && e.subject ? `„${esc(e.subject)}“` : "",
+    e.kind === "" && e.subject ? L(`„${esc(e.subject)}“`, `“${esc(e.subject)}”`) : "",
   ].filter(Boolean).join(" · ");
-  el.innerHTML = `<div class="time">${t.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}</div>
+  el.innerHTML = `<div class="time">${t.toLocaleTimeString(loc, { hour: "2-digit", minute: "2-digit" })}</div>
     <div class="avatar" style="background:${avatarColor(e.author)}">${esc((e.author || "?").trim()[0].toUpperCase())}</div>
-    <div><div class="what">${sentence(e)}${e.pushed ? "" : ' <span class="badge warn">noch nicht gesendet</span>'}</div>
-    ${meta ? `<div class="meta">${meta}</div>` : ""}<div class="flist"></div></div>`;
+    <div><div class="what">${sentence(e)}${e.pushed ? "" : ` <span class="badge warn">${L("noch nicht gesendet", "not sent yet")}</span>`}${meta ? ` <span class="meta">· ${meta}</span>` : ""}</div><div class="flist"></div></div>`;
   const fl = el.querySelector(".flist");
   const files = (e.files || []).filter(f => !hidden(f.path));
   const show = list => {
@@ -714,7 +936,7 @@ function entryEl(e, showFolder, max = 4) {
       row.innerHTML = `<span class="ic">${icons[f.change] || "·"}</span><span class="p ${f.change !== "deleted" ? "click" : ""}"></span>`;
       const p = row.querySelector(".p");
       p.textContent = f.from ? `${f.from} → ${f.path}` : f.path;
-      p.title = f.change !== "deleted" ? "Im Finder zeigen" : "";
+      p.title = f.change !== "deleted" ? L("Im Finder zeigen", "Show in Finder") : "";
       if (f.change !== "deleted") p.onclick = () => call("OpenFolder", (e.repo + "/" + f.path).replace(/\/[^/]*$/, ""));
       fl.appendChild(row);
     }
@@ -724,8 +946,8 @@ function entryEl(e, showFolder, max = 4) {
   const more = (e.files_total || files.length) - Math.min(max, files.length);
   if (more > 0) {
     const b = document.createElement("button");
-    b.className = "link small"; b.textContent = `+ ${more} weitere`;
-    b.onclick = () => { show(files); if (e.files_total > files.length) fl.insertAdjacentHTML("beforeend", `<div class="muted">… und ${e.files_total - files.length} weitere</div>`); };
+    b.className = "link small"; b.textContent = L(`+ ${more} weitere`, `+ ${more} more`);
+    b.onclick = () => { show(files); if (e.files_total > files.length) fl.insertAdjacentHTML("beforeend", `<div class="muted">${L(`… und ${e.files_total - files.length} weitere`, `… and ${e.files_total - files.length} more`)}</div>`); };
     fl.after(b);
   }
   return el;
@@ -734,10 +956,10 @@ function entryEl(e, showFolder, max = 4) {
 function renderActivity() {
   // people for the filter
   const ps = $("aPerson"), cur = ps.value;
-  const people = [...new Set(act.entries.map(e => e.author))].sort((a, b) => a.localeCompare(b, "de"));
+  const people = [...new Set(act.entries.map(e => e.author))].sort((a, b) => a.localeCompare(b, lang));
   const opts = [""].concat(people);
   if ([...ps.options].map(o => o.value).join("|") !== opts.join("|")) {
-    ps.innerHTML = opts.map(p => `<option value="${esc(p)}">${p ? esc(p) : "Alle Personen"}</option>`).join("");
+    ps.innerHTML = opts.map(p => `<option value="${esc(p)}">${p ? esc(p) : L("Alle Personen", "All people")}</option>`).join("");
     ps.value = opts.includes(cur) ? cur : "";
   }
   const q = $("aSearch").value.trim().toLowerCase();
@@ -752,16 +974,16 @@ function renderActivity() {
     if (d !== day) { day = d; box.insertAdjacentHTML("beforeend", `<div class="day">${esc(d)}</div>`); }
     box.appendChild(entryEl(e, allFolders));
   }
-  if (!list.length) box.innerHTML = `<p class="muted">${act.entries.length ? "Nichts gefunden." : "Noch keine Änderungen."}</p>`;
+  if (!list.length) box.innerHTML = `<p class="muted">${act.entries.length ? L("Nichts gefunden.", "Nothing found.") : L("Noch keine Änderungen.", "No changes yet.")}</p>`;
   $("aMore").classList.toggle("hidden", act.entries.length < act.limit);
-  $("aCount").textContent = q || ps.value ? `${list.length} von ${act.entries.length} Einträgen` : "";
+  $("aCount").textContent = q || ps.value ? L(`${list.length} von ${act.entries.length} Einträgen`, `${list.length} of ${act.entries.length} entries`) : "";
 }
 
 function renderRecent() {
   const box = $("fRecent");
   box.innerHTML = "";
   for (const e of act.entries.slice(0, 5)) box.appendChild(entryEl(e, false, 3));
-  if (!act.entries.length) box.innerHTML = `<p class="muted">Noch keine Änderungen.</p>`;
+  if (!act.entries.length) box.innerHTML = `<p class="muted">${L("Noch keine Änderungen.", "No changes yet.")}</p>`;
 }
 
 // The menu bar panel shows the last three entries of all folders.
@@ -776,12 +998,271 @@ async function loadRecent() {
   $("popRecentBox").classList.toggle("hidden", !recent.entries.length);
 }
 
-const soon = {
+const soon = en ? {
+  "soon-activity": ["Activity", "What happened, in plain words: who changed which files when, filterable by folder and person, searchable by file name."],
+  "soon-history": ["History", "The history of every folder as a vertical timeline – with branches and chapters you can open and close."],
+  "soon-files": ["Versions", "View and restore earlier versions of files – through a folder tree or a time slider like Time Machine."],
+  "soon-settings": ["Settings", "Quiet time, check interval and more – for all folders or for single ones."],
+} : {
   "soon-activity": ["Aktivität", "Was sich getan hat, in Alltagssprache: wer wann welche Dateien geändert hat, filterbar nach Ordner und Person, durchsuchbar nach Dateinamen."],
   "soon-history": ["Verlauf", "Die Geschichte jedes Ordners als senkrechte Zeitleiste – mit Zweigen und Kapiteln, die du öffnen und schließen kannst."],
-  "soon-files": ["Versionen", "Frühere Fassungen von Dateien ansehen und wiederherstellen – über einen Verzeichnisbaum oder einen Zeitschieber wie bei Time Machine."],
+  "soon-files": ["Versionen", "Frühere Versionen von Dateien ansehen und wiederherstellen – über einen Verzeichnisbaum oder einen Zeitschieber wie bei Time Machine."],
   "soon-settings": ["Einstellungen", "Karenzzeit, Abrufintervall und mehr – für alle Ordner oder für einzelne."],
 };
+// ---------- icons (Lucide, ISC license) ----------
+const icons_ = {
+  wrench: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>',
+  eyeOff: '<path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/>',
+  eye: '<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>',
+  x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  settings: '<path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/>',
+};
+const svg = name => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${icons_[name]}</svg>`;
+function iconBtn(name, title, fn, cls = "") {
+  const b = document.createElement("button");
+  b.className = "iconbtn " + cls; b.innerHTML = svg(name); b.title = title; b.setAttribute("aria-label", title);
+  b.onclick = e => { e.stopPropagation(); fn(); };
+  return b;
+}
+$("cfClose").innerHTML = svg("x");
+// Settings: the gear next to the account (and Synchronik > Settings… in the menu, which
+// sends "navigate" from the Go side).
+$("navSettings").innerHTML = svg("settings");
+$("navSettings").onclick = () => go("settings");
+Events.On("navigate", e => { const p = Array.isArray(e.data) ? e.data[0] : e.data; if (isMain && p) go(p); });
+
+// ---------- conflicts ----------
+// Decisions being carried out: hidden right away, until synk no longer reports them.
+const resolving = new Map(); // "repo|path" -> time
+const isResolving = (repo, path) => { const t = resolving.get(repo + "|" + path); return t && Date.now() - t < 120000; };
+function pruneResolving() {
+  for (const k of resolving.keys()) {
+    const [repo, path] = k.split("|");
+    const r = st.repos.find(x => x.repo === repo);
+    const still = r && (r.messages || []).some(m => describe(m).resolve === path);
+    if (!still || Date.now() - resolving.get(k) > 120000) resolving.delete(k);
+  }
+}
+
+const cf = { repo: "", path: "", list: null, token: 0, error: "" };
+const causeWords = en ? {
+  concurrent_edit: "The file was changed in two places before the other side’s change arrived.",
+  stale_save: "The file was still open when a newer version arrived, and was saved afterwards.",
+  edited_while_deferred: "The file was open and was saved while a newer version was waiting.",
+  case_collision: "Two files had the same name except for upper and lower case.",
+  file_vs_folder: "A folder has the same name as the file.",
+} : {
+  concurrent_edit: "Die Datei wurde an zwei Stellen geändert, bevor die Änderung der anderen Seite ankam.",
+  stale_save: "Die Datei war noch geöffnet, als eine neuere Version ankam, und wurde danach gespeichert.",
+  edited_while_deferred: "Die Datei war geöffnet und wurde gespeichert, während eine neuere Version wartete.",
+  case_collision: "Zwei Dateien hießen gleich bis auf Groß- und Kleinschreibung.",
+  file_vs_folder: "Ein Ordner hat denselben Namen wie die Datei.",
+};
+const dec = x => (en ? x : x.replace(".", ","));
+const sizeText = n => n < 1024 ? `${n} ${L("Byte", "bytes")}` : n < 1048576 ? `${dec((n / 1024).toFixed(n < 10240 ? 1 : 0))} KB` : `${dec((n / 1048576).toFixed(1))} MB`;
+const whenText = t => t ? new Date(t).toLocaleString(loc, { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" }) : L("unbekannt", "unknown");
+
+function openConflict(repo, path, error = "") {
+  cf.repo = repo; cf.path = path; cf.list = null; cf.error = error;
+  $("cfModal").classList.remove("hidden");
+  renderConflict();
+}
+function closeConflict() { $("cfModal").classList.add("hidden"); cf.token++; }
+$("cfClose").onclick = closeConflict;
+$("cfModal").onclick = e => { if (e.target === $("cfModal")) closeConflict(); };
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("cfModal").classList.contains("hidden")) closeConflict(); });
+
+async function loadConflicts() {
+  const t = ++cf.token;
+  let all = [];
+  try { all = JSON.parse(JSON.stringify(await call("Conflicts"))) || []; } catch (x) { cf.error = errText(x); }
+  if (t !== cf.token) return;
+  cf.list = (all.find(f => f.repo === cf.repo) || { conflicts: [] }).conflicts || [];
+  renderConflict();
+}
+
+function renderConflict() {
+  $("cfErr").textContent = cf.error;
+  $("cfPath").textContent = `${base(cf.repo)} / ${cf.path}`;
+  $("cfPath").title = cf.path;
+  if (cf.list === null) { $("cfVersions").innerHTML = `<p class="muted">${L("Lade …", "Loading …")}</p>`; $("cfBothRow").classList.add("hidden"); $("cfWhy").textContent = ""; $("cfMore").textContent = ""; loadConflicts(); return; }
+  const c = cf.list.find(x => x.path === cf.path);
+  if (!c) { closeConflict(); return; }
+  const deleted = c.kind === "deleted";
+  $("cfTitle").textContent = deleted ? L("Gelöscht oder behalten?", "Deleted or kept?") : L("Konflikt lösen", "Resolve conflict");
+  $("cfWhy").textContent = deleted
+    ? L(`${c.other.author || "Jemand"} hat die Datei gelöscht, sie wurde aber anderswo geändert. Die Änderung ist erhalten geblieben. Soll die Datei bleiben oder doch gelöscht werden?`,
+        `${c.other.author || "Someone"} deleted the file, but it was changed elsewhere. The change has been kept. Should the file stay or be deleted after all?`)
+    : L(`${causeWords[c.cause] || "Es gibt mehrere Versionen dieser Datei."} Wähle die Version, die gelten soll, oder behalte beide. Zum Vergleichen kannst du beide öffnen.`,
+        `${causeWords[c.cause] || "There are several versions of this file."} Choose the version that counts, or keep both. To compare, you can open both.`);
+
+  const full = p => cf.repo + "/" + p;
+  const card = (label, v, keep, keepLabel, keepCls) => {
+    const el = document.createElement("div");
+    el.className = "card version" + (v.deleted ? " gone" : "");
+    const rows = v.deleted
+      ? `<dt>${L("Gelöscht von", "Deleted by")}</dt><dd>${esc(v.author || L("unbekannt", "unknown"))}</dd><dt>${L("Wann", "When")}</dt><dd>${esc(whenText(v.time))}</dd>`
+      : `<dt>${L("Von", "By")}</dt><dd>${esc(v.author || L("unbekannt", "unknown"))}</dd><dt>${L("Gespeichert", "Saved")}</dt><dd>${esc(whenText(v.time))}</dd>${v.folder ? `<dt>${L("Art", "Type")}</dt><dd>${L("Ordner", "Folder")}</dd>` : `<dt>${L("Größe", "Size")}</dt><dd>${esc(sizeText(v.size || 0))}</dd>`}`;
+    el.innerHTML = `<div class="label">${label}</div><div class="name">${esc(base(v.path))}</div><dl>${rows}</dl><div class="actions"></div>`;
+    const act = el.querySelector(".actions");
+    const b = (text, fn, cls = "") => { const x = document.createElement("button"); x.className = "btn " + cls; x.textContent = text; x.onclick = fn; act.appendChild(x); return x; };
+    if (!v.deleted && !v.folder) { b(L("Öffnen", "Open"), () => call("OpenFile", full(v.path))); b(L("Im Finder zeigen", "Show in Finder"), () => call("RevealFile", full(v.path))); }
+    const k = b(keepLabel, () => decide(keep), keepCls + " keep");
+    if (keep === "other" && c.accepted.folder) { k.disabled = true; k.title = L("Ein Ordner hat den Namen; behalte beide.", "A folder has this name; keep both."); }
+    return el;
+  };
+  const box = $("cfVersions");
+  box.innerHTML = "";
+  box.appendChild(card(L("Gültige Version", "Valid version"), c.accepted, "accepted", deleted ? L("Datei behalten", "Keep file") : L("Behalten", "Keep"), "primary"));
+  box.appendChild(card(deleted ? L("Löschung", "Deletion") : L("Konfliktversion", "Conflict version"), c.other, "other", deleted ? L("Doch löschen", "Delete anyway") : L("Behalten", "Keep"), deleted ? "danger" : "primary"));
+  $("cfBothRow").classList.toggle("hidden", deleted);
+  const kept = base(c.other.path.replace(" (conflict ", " (version "));
+  $("cfBoth").title = L(`Die Konfliktversion bleibt als „${kept}“ daneben und gilt nicht mehr als Konflikt.`, `The conflict version stays next to it as “${kept}” and no longer counts as a conflict.`);
+  $("cfMore").textContent = !c.more ? "" : L(`Danach ${c.more === 1 ? "wartet noch 1 weitere Version" : `warten noch ${c.more} weitere Versionen`} dieser Datei.`,
+    `After that, ${c.more === 1 ? "1 more version of this file is" : `${c.more} more versions of this file are`} waiting.`);
+}
+
+// The dialog closes at once; synk carries out the decision in the background. If that
+// fails, the dialog comes back with the reason.
+async function decide(keep) {
+  const repo = cf.repo, path = cf.path;
+  closeConflict();
+  resolving.set(repo + "|" + path, Date.now());
+  lastRender = ""; renderApp();
+  try { await call("Resolve", repo, path, keep); }
+  catch (x) { resolving.delete(repo + "|" + path); lastRender = ""; renderApp(); openConflict(repo, path, errText(x)); return; }
+  resolving.delete(repo + "|" + path); // further versions of the file show up again
+  lastRender = ""; tick();
+}
+$("cfBoth").onclick = () => decide("both");
+
+// ---------- notifications ----------
+// A notification is open until it is ignored or its problem is resolved (then synk no
+// longer lists it). Ignored ones stay in the list and can still be resolved.
+const changeWords = (n) => [[n.added, L("hinzugefügt", "added")], [n.modified, L("geändert", "changed")], [n.deleted, L("gelöscht", "deleted")]].filter(x => x[0]).map(x => `${x[0]} ${x[1]}`).join(", ");
+const shownNotes = () => notes.filter(n => !(describe(n).resolve && isResolving(n.repo, describe(n).resolve)));
+function noteText(n) {
+  if (n.kind === "changes") {
+    const one = n.files_total === 1 && n.files && n.files[0];
+    if (one) return en ? `<b>${esc(n.author)}</b> ${({ added: "added", modified: "changed", renamed: "moved", deleted: "deleted" })[one.change] || "changed"} <b>${esc(base(one.path))}</b>`
+      : `<b>${esc(n.author)}</b> hat <b>${esc(base(one.path))}</b> ${({ added: "hinzugefügt", modified: "geändert", renamed: "verschoben", deleted: "gelöscht" })[one.change] || "geändert"}`;
+    return L(`<b>${esc(n.author)}</b> hat ${plural(n.files_total, "Datei", "Dateien")} geändert`, `<b>${esc(n.author)}</b> changed ${plural(n.files_total, "file", "files")}`) + ` <span class="meta">(${esc(changeWords(n))})</span>`;
+  }
+  return `<b>${esc(describe(n).title)}</b>`;
+}
+// What "Auflösen" does for a notification.
+function noteTarget(n) {
+  if (n.kind === "changes") return () => go("activity");
+  const f = describe(n).resolve;
+  return f ? () => openConflict(n.repo, f) : () => go("folder", n.repo);
+}
+function renderNotes() {
+  const all = shownNotes();
+  const only = $("nUnreadOnly").checked;
+  const open = all.filter(n => !n.ignored).length;
+  $("nSub").textContent = all.length ? L(`${open ? `${open} offen` : "Nichts offen"} · ${plural(all.length, "Benachrichtigung", "Benachrichtigungen")} insgesamt`, `${open ? `${open} open` : "Nothing open"} · ${plural(all.length, "notification", "notifications")} in total`) : "";
+  $("nAllRead").disabled = !open;
+  const box = $("nList");
+  box.innerHTML = "";
+  const list = all.filter(n => !only || !n.ignored);
+  let day = "";
+  for (const n of list) {
+    const d = dayLabel(n.time);
+    if (d !== day) { day = d; box.insertAdjacentHTML("beforeend", `<div class="day">${esc(d)}</div>`); }
+    const el = document.createElement("div");
+    el.className = "note" + (n.ignored ? " ignored" : "");
+    const t = new Date(n.time);
+    el.innerHTML = `<span class="dotu"></span><span class="time">${t.toLocaleTimeString(loc, { hour: "2-digit", minute: "2-digit" })}</span>
+      <div class="what">${noteText(n)} <span class="meta">· ${esc(base(n.repo))}${n.ignored ? L(" · ignoriert", " · ignored") : ""}</span></div><div class="acts icons"></div>`;
+    const acts = el.querySelector(".acts");
+    if (n.kind === "changes") acts.appendChild(iconBtn("eye", L("Ansehen", "View"), async () => { if (!n.ignored) await ignore([n.id]); noteTarget(n)(); }, "go"));
+    else acts.appendChild(iconBtn("wrench", L("Auflösen", "Resolve"), noteTarget(n), "go"));
+    const ig = iconBtn("eyeOff", L("Ignorieren", "Ignore"), () => ignore([n.id]));
+    if (n.ignored) ig.style.visibility = "hidden";
+    acts.appendChild(ig);
+    box.appendChild(el);
+  }
+  if (!list.length) box.innerHTML = `<p class="muted">${all.length ? L("Nichts offen.", "Nothing open.") : L("Keine Benachrichtigungen. Hier erscheint, was dich braucht (z. B. ein Konflikt) – und, wenn du es in den Einstellungen einschaltest, was andere geändert haben.", "No notifications. This is where things that need you show up (e.g. a conflict) – and, if you turn it on in the settings, what others have changed.")}</p>`;
+}
+async function ignore(ids) {
+  $("nErr").textContent = "";
+  try { await call("Ignore", ids); } catch (x) { $("nErr").textContent = errText(x); }
+  for (const n of notes) if (!ids.length || ids.includes(n.id)) n.ignored = true;
+  lastRender = ""; renderApp();
+}
+$("nAllRead").onclick = () => ignore([]);
+$("nUnreadOnly").onchange = () => renderNotes();
+
+// ---------- settings ----------
+const sets = { list: null, folder: "", token: 0 };
+const quietChoices = en ? [["0s", "none"], ["30s", "30 seconds"], ["1m0s", "1 minute"], ["2m0s", "2 minutes"], ["5m0s", "5 minutes"], ["10m0s", "10 minutes"], ["30m0s", "30 minutes"]] : [["0s", "keine"], ["30s", "30 Sekunden"], ["1m0s", "1 Minute"], ["2m0s", "2 Minuten"], ["5m0s", "5 Minuten"], ["10m0s", "10 Minuten"], ["30m0s", "30 Minuten"]];
+const intervalChoices = en ? [["15s", "every 15 seconds"], ["30s", "every 30 seconds"], ["1m0s", "every minute"], ["5m0s", "every 5 minutes"], ["15m0s", "every 15 minutes"], ["1h0m0s", "every hour"]] : [["15s", "alle 15 Sekunden"], ["30s", "alle 30 Sekunden"], ["1m0s", "jede Minute"], ["5m0s", "alle 5 Minuten"], ["15m0s", "alle 15 Minuten"], ["1h0m0s", "jede Stunde"]];
+
+async function loadSettings() {
+  const t = ++sets.token;
+  try { const l = await call("Settings"); if (t === sets.token) sets.list = JSON.parse(JSON.stringify(l)) || []; } catch (x) { $("sErr").textContent = errText(x); sets.list = sets.list || []; }
+  renderSettings();
+}
+
+function renderSettings() {
+  if (sets.list === null) { loadSettings(); return; }
+  const a = account();
+  $("sAccount").textContent = a ? L(`Angemeldet als ${a.name || a.username} bei ${new URL(a.url).host}`, `Signed in as ${a.name || a.username} at ${new URL(a.url).host}`) : L("Nicht angemeldet", "Not signed in");
+  $("sLogout").textContent = a ? L("Abmelden", "Sign out") : L("Anmelden", "Sign in");
+  $("sLang").value = lang;
+  const fsel = $("sFolder");
+  const opts = (st.repos.length > 1 ? [["", L("Alle Ordner", "All folders")]] : []).concat(st.repos.map(r => [r.repo, base(r.repo)]));
+  const optKey = opts.map(o => o[0]).join("|");
+  if (fsel.dataset.key !== optKey) {
+    fsel.innerHTML = opts.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join("");
+    fsel.dataset.key = optKey;
+    if (!opts.some(o => o[0] === sets.folder)) sets.folder = opts.length ? opts[0][0] : "";
+  }
+  fsel.value = sets.folder;
+  const chosen = sets.list.filter(f => !sets.folder || f.repo === sets.folder);
+  const same = k => chosen.length && chosen.every(f => f[k] === chosen[0][k]) ? chosen[0][k] : null;
+  const fill = (id, choices, v) => {
+    const all = v !== null && !choices.some(c => c[0] === v) ? choices.concat([[v, v]]) : choices;
+    $(id).innerHTML = (v === null ? `<option value="">${L("unterschiedlich", "varies")}</option>` : "") + all.map(([k, t]) => `<option value="${k}">${t}</option>`).join("");
+    $(id).value = v === null ? "" : v;
+  };
+  fill("sQuiet", quietChoices, same("quiet_time"));
+  fill("sInterval", intervalChoices, same("interval"));
+  const th = same("delete_threshold");
+  if (document.activeElement !== $("sThreshold")) { $("sThreshold").value = th === null ? "" : th; $("sThreshold").placeholder = th === null ? L("unterschiedlich", "varies") : ""; }
+  const notify = same("notify");
+  for (const [id, k] of [["sNotifyAdded", "added"], ["sNotifyModified", "modified"], ["sNotifyDeleted", "deleted"]]) {
+    $(id).checked = notify !== null && notify.split(",").includes(k);
+    $(id).indeterminate = notify === null && chosen.some(f => f.notify.split(",").includes(k));
+  }
+  for (const id of ["sQuiet", "sInterval", "sThreshold", "sNotifyAdded", "sNotifyModified", "sNotifyDeleted"]) $(id).disabled = !st.repos.length;
+}
+
+async function saveSetting(name, value) {
+  $("sErr").textContent = ""; $("sSaved").textContent = "";
+  try {
+    await call("SetSetting", sets.folder, name, value);
+    $("sSaved").textContent = L("Gespeichert ✓", "Saved ✓");
+    setTimeout(() => $("sSaved").textContent = "", 1500);
+  } catch (x) { $("sErr").textContent = errText(x); }
+  await loadSettings();
+}
+$("sFolder").onchange = () => { sets.folder = $("sFolder").value; renderSettings(); };
+$("sQuiet").onchange = () => $("sQuiet").value && saveSetting("quiet_time", $("sQuiet").value);
+$("sInterval").onchange = () => $("sInterval").value && saveSetting("interval", $("sInterval").value);
+$("sThreshold").onchange = () => $("sThreshold").value !== "" && saveSetting("delete_threshold", $("sThreshold").value);
+for (const id of ["sNotifyAdded", "sNotifyModified", "sNotifyDeleted"]) $(id).onchange = () => {
+  const v = [["sNotifyAdded", "added"], ["sNotifyModified", "modified"], ["sNotifyDeleted", "deleted"]].filter(([i]) => $(i).checked).map(([, k]) => k);
+  saveSetting("notify", v.length ? v.join(",") : "none");
+};
+$("sLogout").onclick = () => $("logoutBtn").click();
+// The language applies to the whole app: synk saves it and tells every window to reload.
+$("sLang").onchange = async () => {
+  $("sErr").textContent = "";
+  location.hash = "settings"; // come back to this page after reloading
+  try { await call("SetLanguage", $("sLang").value); } catch (x) { $("sErr").textContent = errText(x); $("sLang").value = lang; }
+};
+
 function renderSoon() { const [t, x] = soon[page]; $("soonTitle").textContent = t; $("soonText").textContent = x; }
 
 // ---------- login ----------
@@ -816,7 +1297,7 @@ Events.On("login:code", e => {
   loginLink = ev.verification_uri_complete;
   if (ev.expires_at) {
     const end = new Date(ev.expires_at);
-    const t = () => { const s = Math.max(0, Math.round((end - Date.now()) / 1000)); $("left").textContent = `Der Code gilt noch ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} Minuten.`; if (mode === "code" && s > 0) setTimeout(t, 1000); };
+    const t = () => { const s = Math.max(0, Math.round((end - Date.now()) / 1000)); $("left").textContent = L(`Der Code gilt noch ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} Minuten.`, `The code is valid for another ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} minutes.`); if (mode === "code" && s > 0) setTimeout(t, 1000); };
     t();
   }
 });
@@ -832,29 +1313,29 @@ async function startPick() {
   $("base").title = baseFolder;
   $("pickErr").textContent = "";
   const t = $("pickTable");
-  t.innerHTML = `<tr><td class="muted pad">Lade Repos …</td></tr>`;
+  t.innerHTML = `<tr><td class="muted pad">${L("Lade Repos …", "Loading repos …")}</td></tr>`;
   let accounts;
   try { accounts = await call("Repos"); } catch (e) { t.innerHTML = ""; $("pickErr").textContent = errText(e); return; }
   const a = accounts[0];
-  $("pickWho").textContent = a ? `Angemeldet als ${a.username} bei ${new URL(a.url).host}` : "";
+  $("pickWho").textContent = a ? L(`Angemeldet als ${a.username} bei ${new URL(a.url).host}`, `Signed in as ${a.username} at ${new URL(a.url).host}`) : "";
   if (a && a.error) { t.innerHTML = ""; $("pickErr").textContent = a.error; return; }
   const repos = a ? a.repos : [];
-  if (!repos.length) { t.innerHTML = `<tr><td class="muted pad">Du bist noch in keinem Repo Mitglied. Bitte lass dich einladen.</td></tr>`; return updAdd(); }
-  t.innerHTML = `<tr><th style="width:36px"></th><th style="width:36%">Repo</th><th style="width:120px">Zugriff</th><th>Lokaler Ordner</th></tr>`;
+  if (!repos.length) { t.innerHTML = `<tr><td class="muted pad">${L("Du bist noch in keinem Repo Mitglied. Bitte lass dich einladen.", "You are not a member of any repo yet. Please ask for an invitation.")}</td></tr>`; return updAdd(); }
+  t.innerHTML = `<tr><th style="width:36px"></th><th style="width:36%">Repo</th><th style="width:120px">${L("Zugriff", "Access")}</th><th>${L("Lokaler Ordner", "Local folder")}</th></tr>`;
   // grouped by GitLab group ("work-with-ease / synk-test")
   const groups = {};
   for (const r of repos) { const g = r.path.includes("/") ? r.path.slice(0, r.path.lastIndexOf("/")) : ""; (groups[g] = groups[g] || []).push(r); }
   for (const [g, rs] of Object.entries(groups)) {
-    if (Object.keys(groups).length > 1 || g) t.insertAdjacentHTML("beforeend", `<tr class="group"><td colspan="4">${esc(g || "Persönlich")}</td></tr>`);
+    if (Object.keys(groups).length > 1 || g) t.insertAdjacentHTML("beforeend", `<tr class="group"><td colspan="4">${esc(g || L("Persönlich", "Personal"))}</td></tr>`);
     for (const r of rs) {
       const tr = document.createElement("tr");
       const done = r.folders && r.folders.length;
       tr.innerHTML = `<td style="text-align:center"><input type="checkbox" ${done ? "checked disabled" : ""}></td>
         <td><b class="ellipsis" style="display:block" title="${esc(r.path)}">${esc(r.name.split(" / ").pop())}</b></td>
-        <td><span class="badge ${r.read_only ? "ro" : ""}" title="${esc(r.role)}">${r.read_only ? "Nur lesen" : "Bearbeiten"}</span></td>
+        <td><span class="badge ${r.read_only ? "ro" : ""}" title="${esc(r.role)}">${r.read_only ? L("Nur lesen", "Read only") : L("Bearbeiten", "Edit")}</span></td>
         <td class="ellipsis muted small path"></td>`;
       tr.dataset.path = r.path;
-      showPath(tr, done ? r.folders[0] : "", done ? " (schon eingerichtet)" : "");
+      showPath(tr, done ? r.folders[0] : "", done ? L(" (schon eingerichtet)", " (already set up)") : "");
       const cb = tr.querySelector("input");
       cb.onchange = async () => { if (!done) showPath(tr, cb.checked ? baseFolder + "/" + await call("FolderName", r.path) : ""); updAdd(); };
       t.appendChild(tr);
@@ -869,7 +1350,7 @@ function showPath(tr, dir, note = "") {
   p.title = dir;
 }
 function picked() { return [...document.querySelectorAll("#pickTable tr")].filter(tr => { const cb = tr.querySelector("input"); return cb && cb.checked && !cb.disabled; }); }
-function updAdd() { const n = picked().length; $("addBtn").disabled = !n; $("addBtn").textContent = n ? `${plural(n, "Ordner", "Ordner")} einrichten` : "Einrichten"; }
+function updAdd() { const n = picked().length; $("addBtn").disabled = !n; $("addBtn").textContent = n ? L(`${plural(n, "Ordner", "Ordner")} einrichten`, `Set up ${plural(n, "folder", "folders")}`) : L("Einrichten", "Set up"); }
 $("chooseBase").onclick = async () => {
   const d = await call("ChooseFolder", baseFolder).catch(() => "");
   if (!d) return;
@@ -880,7 +1361,7 @@ $("addBtn").onclick = async () => {
   $("addBtn").disabled = true; $("pickErr").textContent = "";
   for (const tr of picked()) {
     const p = tr.querySelector(".path"), dir = tr.dataset.dir;
-    p.textContent = "wird eingerichtet …";
+    p.textContent = L("wird eingerichtet …", "setting up …");
     try { await call("Add", tr.dataset.path, dir); showPath(tr, dir, " ✓"); tr.querySelector("input").disabled = true; }
     catch (e) { showPath(tr, dir); $("pickErr").textContent += `${tr.dataset.path}: ${errText(e)}\n`; }
   }
@@ -895,7 +1376,8 @@ if (isMain) { showMode("app"); go("overview"); }
 if (isMain && hash === "pick") startPick();
 else if (isMain && hash === "login") startLogin();
 else if (isMain && hash.startsWith("folder=")) { await load(); go("folder", hash.slice(7)); }
-else if (isMain && (hash === "activity" || hash.startsWith("soon-"))) { await load(); go(hash); }
+else if (isMain && hash.startsWith("conflict=")) { await load(); const [r, f] = hash.slice(9).split("|"); go("overview"); openConflict(r, f); }
+else if (isMain && (hash === "activity" || hash === "notes" || hash === "settings" || hash.startsWith("soon-"))) { await load(); go(hash); }
 tick();
 setInterval(() => { if (!isMain || mode === "app") tick(); }, 3000);
 </script>

@@ -75,9 +75,29 @@ Commands:
   remove <folder>
               Stop synchronizing a folder and unregister it from the profile.
               The folder and its files stay as they are.
-  conflicts [<folder>...]
-              List open conflicted copies, grouped by original file. A conflict
-              is resolved when its copy is deleted or renamed.
+  conflicts [--json] [<folder>...]
+              List open conflicted copies, grouped by original file, and files
+              that were changed but deleted elsewhere. A conflict is resolved
+              when its copy is deleted or renamed, or with "synk resolve".
+  resolve <folder> <file> --keep accepted|other|both
+              Decide the next conflict of a file: keep the version with the
+              name (the oldest other version goes), the other version (it takes
+              the name), or both (the copy gets a normal name). For a file that
+              was deleted elsewhere, "other" deletes it after all. The version
+              that goes stays in the history.
+  settings [--json] [--set <name>=<value>]... [<folder>...]
+              Show or change folder settings: quiet_time (wait after the last
+              change, e.g. 2m or 120), interval (how often to check the server),
+              delete_threshold (hold back deletions from this many files, 0:
+              never), notify (changes of others: none, all, or added,modified,
+              deleted).
+  notifications [--json] [--ignore <id>]... [--ignore-all] [<folder>...]
+              List notifications, newest first: problems that appeared (e.g. a
+              new conflict, held-back deletions) and, if wanted ("synk settings
+              --set notify=…"), changes of others. A problem that is resolved
+              (also on another computer) is no longer listed. --ignore sets one
+              aside (it stays listed and can still be resolved), --ignore-all
+              all of them.
   deletions [--confirm | --revert] [<folder>...]
               List deletions held back because too many files were deleted at
               once. --confirm commits them (the next sync sends them to the
@@ -151,6 +171,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return cmdRemove(*profile, fs.Args()[1:], stdout, stderr)
 	case "conflicts":
 		return cmdConflicts(ctx, *profile, fs.Args()[1:], stdout, stderr)
+	case "settings":
+		return cmdSettings(ctx, *profile, fs.Args()[1:], stdout, stderr)
+	case "notifications":
+		return cmdNotifications(ctx, *profile, fs.Args()[1:], stdout, stderr)
+	case "resolve":
+		return cmdResolve(ctx, *profile, fs.Args()[1:], stdout, stderr)
 	case "deletions":
 		return cmdDeletions(ctx, *profile, fs.Args()[1:], stdout, stderr)
 	case "login":
@@ -362,12 +388,21 @@ func cmdSync(ctx context.Context, profile string, args []string, stdout, stderr 
 }
 
 func cmdConflicts(ctx context.Context, profile string, args []string, stdout, stderr io.Writer) int {
-	dirs, err := folders(profile, args)
+	fs := flag.NewFlagSet("synk conflicts", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	asJSON := fs.Bool("json", false, "print the next decision per file as JSON")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	dirs, err := folders(profile, fs.Args())
 	if err != nil {
 		fmt.Fprintf(stderr, "synk: %v\n", err)
 		return 1
 	}
 	eng := newEngine()
+	if *asJSON {
+		return conflictsJSON(ctx, eng, dirs, stdout, stderr)
+	}
 	code := 0
 	for _, d := range dirs {
 		abs, err := filepath.Abs(d)
@@ -384,8 +419,25 @@ func cmdConflicts(ctx context.Context, profile string, args []string, stdout, st
 		for _, c := range open {
 			n += len(c)
 		}
+		list, err := eng.ConflictList(ctx, abs)
+		if err != nil {
+			fmt.Fprintf(stderr, "synk: %s: %v\n", abs, err)
+			code = 1
+			continue
+		}
+		for _, c := range list {
+			if c.Kind == engine.ConflictDeleted {
+				by := ""
+				if c.Other.Author != "" {
+					by = " by " + c.Other.Author
+				}
+				fmt.Fprintf(stdout, "%s: %s was changed, but deleted%s; it was kept. Decide with \"synk resolve\".\n", abs, c.Path, by)
+			}
+		}
 		if n == 0 {
-			fmt.Fprintf(stdout, "%s: no open conflicts\n", abs)
+			if len(list) == 0 {
+				fmt.Fprintf(stdout, "%s: no open conflicts\n", abs)
+			}
 			continue
 		}
 		fmt.Fprintf(stdout, "%s: %d open conflicted %s\n", abs, n, plural(n, "copy", "copies"))

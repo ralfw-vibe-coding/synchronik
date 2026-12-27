@@ -11,6 +11,7 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
+	"github.com/wailsapp/wails/v3/pkg/services/dock"
 )
 
 //go:embed frontend
@@ -28,10 +29,11 @@ var (
 
 func main() {
 	synk := NewSynk()
+	synk.dock = dock.New() // unread notifications as badge on the Dock / taskbar icon
 	app := application.New(application.Options{
 		Name:        "Synchronik",
 		Description: "Files on GitLab, synchronized",
-		Services:    []application.Service{application.NewService(synk)},
+		Services:    []application.Service{application.NewService(synk), application.NewService(synk.dock)},
 		Icon:        appIcon,
 		Assets:      application.AssetOptions{Handler: application.BundledAssetFileServer(assets)},
 		// A regular app: icon in the Dock (macOS) and taskbar (Windows), plus the menu bar icon.
@@ -59,7 +61,6 @@ func main() {
 		mainWindow.Focus()
 	}
 	synk.app, synk.showMain = app, showMain
-	app.Event.OnApplicationEvent(events.Mac.ApplicationShouldHandleReopen, func(*application.ApplicationEvent) { showMain() })
 
 	popover := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:            "popover",
@@ -79,22 +80,77 @@ func main() {
 		e.Cancel()
 	})
 
+	// Dock icon clicked. Wails itself shows every hidden window when none is visible,
+	// the menu bar popover included, which then appears detached in a corner. Its handler
+	// runs concurrently with this one, so hide the popover now and once more shortly after.
+	// If no window was visible, the popover was hidden before the click: it is never wanted.
+	app.Event.OnApplicationEvent(events.Mac.ApplicationShouldHandleReopen, func(e *application.ApplicationEvent) {
+		showMain()
+		if e.Context().HasVisibleWindows() {
+			return
+		}
+		popover.Hide()
+		time.AfterFunc(200*time.Millisecond, func() { popover.Hide() })
+	})
+
 	tray := app.SystemTray.New()
 	if runtime.GOOS == "darwin" {
 		tray.SetTemplateIcon(trayTemplate)
 	} else {
 		tray.SetIcon(trayIcon)
 	}
+	// Settings, as usual: Synchronik > Settings… (⌘,) in the menu bar of macOS, and in the
+	// menu of the menu bar icon (the only menu on Windows).
+	showSettings := func() {
+		showMain()
+		app.Event.Emit("navigate", "settings")
+	}
+	var appSettings *application.MenuItem
+	var appMenu *application.Menu
+	if runtime.GOOS == "darwin" {
+		appMenu = application.NewMenu()
+		sub := appMenu.AddSubmenu("Synchronik")
+		sub.AddRole(application.About)
+		sub.AddSeparator()
+		appSettings = sub.Add("").SetAccelerator("CmdOrCtrl+,").OnClick(func(*application.Context) { showSettings() })
+		sub.AddSeparator()
+		sub.AddRole(application.ServicesMenu)
+		sub.AddSeparator()
+		sub.AddRole(application.Hide)
+		sub.AddRole(application.HideOthers)
+		sub.AddRole(application.UnHide)
+		sub.AddSeparator()
+		sub.AddRole(application.Quit)
+		appMenu.AddRole(application.EditMenu)
+		appMenu.AddRole(application.WindowMenu)
+	}
+
 	menu := app.NewMenu()
-	menu.Add("Synchronik öffnen").OnClick(func(*application.Context) { showMain() })
+	openItem := menu.Add("").OnClick(func(*application.Context) { showMain() })
+	settingsItem := menu.Add("").OnClick(func(*application.Context) { showSettings() })
 	menu.AddSeparator()
-	menu.Add("Synchronik beenden").OnClick(func(*application.Context) { app.Quit() })
+	quitItem := menu.Add("").OnClick(func(*application.Context) { app.Quit() })
+	label := func(lang string) {
+		openItem.SetLabel(tr(lang, "Synchronik öffnen", "Open Synchronik"))
+		settingsItem.SetLabel(tr(lang, "Einstellungen …", "Settings…"))
+		quitItem.SetLabel(tr(lang, "Synchronik beenden", "Quit Synchronik"))
+		menu.Update()
+		if appMenu != nil {
+			appSettings.SetLabel(tr(lang, "Einstellungen …", "Settings…"))
+			app.Menu.Set(appMenu)
+		}
+	}
+	label(synk.Language())
+	synk.onLanguage = label
 	tray.SetMenu(menu)
 	tray.AttachWindow(popover).WindowOffset(5)
 
 	// Keep "synk watch" running and show the overall state next to the icon.
 	go func() {
-		for {
+		for i := 0; ; i++ {
+			if i%3 == 0 {
+				synk.UpdateBadge()
+			}
 			synk.EnsureWatch()
 			if st, err := synk.Status(); err == nil {
 				tray.SetLabel(trayLabel(st))

@@ -161,7 +161,7 @@ Alle Szenarien laufen automatisiert, die meisten gegen lokale Test-Repos, einige
 | A14 | 20-MB-PDF in 10 Versionen | Datei über LFS, lokal liegt nur eine Fassung (nach dem Aufräumen). Ein neuer Klon lädt alte Fassungen erst bei Bedarf |
 | A15 | Dateiname mit Umlaut, angelegt auf dem Mac | auf Windows identisch, keine Doppelung |
 | A16 | A, B und C ändern dieselbe Datei gleichzeitig | Original = Fassung, die zuerst ankam. Zwei Kopien mit den Namen der anderen beiden |
-| A17 | A ändert eine Datei, B löscht sie | Datei bleibt mit As Änderung erhalten, Hinweis im Status |
+| A17 | A ändert eine Datei, B löscht sie | Datei bleibt mit As Änderung erhalten. Wer zusammenführt, entscheidet: behalten oder doch löschen |
 | A18 | A legt `Angebot.docx` an, B gleichzeitig `angebot.docx` | eine Datei unter dem Originalnamen, die andere als Kopie |
 | A19 | Profile `peter` und `paul` auf einem Rechner, dasselbe Repo in zwei Ordnern | beide synchronisieren unabhängig. Commits tragen den jeweils richtigen Autor. Konflikte zwischen beiden verhalten sich wie zwischen zwei Rechnern |
 | A20 | Ein Agent macht im Ordner einen eigenen Commit mit eigener Nachricht | der Commit kommt unverändert beim Server und bei B an, synk erzeugt keinen zusätzlichen Commit für dieselben Änderungen |

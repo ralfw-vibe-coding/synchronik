@@ -19,10 +19,11 @@ import (
 
 // Message codes of conflict handling (stable, part of the status interface).
 const (
-	MsgConflictCopyCreated = "conflict_copy_created" // path: original, detail: copy
-	MsgConflictCopyOpen    = "conflict_copy_open"    // path: copy, detail: original
-	MsgModifiedFileKept    = "modified_file_kept"    // path: changed on one side, deleted on the other; info only
-	MsgCaseCollision       = "case_collision"        // detail: colliding folder names
+	MsgConflictCopyCreated = "conflict_copy_created"  // path: original, detail: copy
+	MsgConflictCopyOpen    = "conflict_copy_open"     // path: copy, detail: original
+	MsgModifiedFileKept    = "modified_file_kept"     // path: changed on one side, deleted on the other (just now)
+	MsgCaseCollision       = "case_collision"         // detail: colliding folder names
+	MsgDeletionConflict    = "deletion_conflict_open" // path: kept after a deletion elsewhere, waits for a decision
 )
 
 // mergeResult is a conflict-free tree for the merge of HEAD and the remote.
@@ -90,8 +91,21 @@ func (e Engine) resolveMerge(ctx context.Context, dir, gitDir, local, remote str
 	for _, g := range dirGroups {
 		mr.messages = append(mr.messages, state.Message{Code: MsgCaseCollision, Detail: strings.Join(g, ", ")})
 	}
+	var kept []state.Kept
 	for _, p := range res.Kept {
 		mr.messages = append(mr.messages, state.Message{Code: MsgModifiedFileKept, Path: p})
+		deletedIn := remote // the side without the file: its last change to p is the deletion
+		if !localFiles[p] {
+			deletedIn = local
+		}
+		at, by, err := e.versionInfo(ctx, dir, deletedIn, p)
+		if err != nil {
+			return mergeResult{}, err
+		}
+		kept = append(kept, state.Kept{Path: p, By: by, At: at})
+	}
+	if err := state.AddKept(filepath.Join(gitDir, "synk"), kept...); err != nil {
+		return mergeResult{}, err
 	}
 
 	// Conflicted copies with unique names.
@@ -288,7 +302,135 @@ func (e Engine) openConflicts(ctx context.Context, dir string, skip []state.Mess
 			}
 		}
 	}
+	// Modify/delete decisions still open; files that are gone by now need none.
+	synkDir := filepath.Join(dir, ".git", "synk")
+	if gitDir, _, err := e.openRepo(ctx, dir); err == nil {
+		synkDir = filepath.Join(gitDir, "synk")
+	}
+	kept, err := state.LoadKept(synkDir)
+	if err != nil {
+		return msgs, err
+	}
+	var still []state.Kept
+	for _, k := range kept {
+		if files[k.Path] {
+			still = append(still, k)
+			msgs = append(msgs, state.Message{Code: MsgDeletionConflict, Path: k.Path, Params: keptParams(k)})
+		}
+	}
+	if len(still) != len(kept) {
+		if err := state.SaveKept(synkDir, still); err != nil {
+			return msgs, err
+		}
+	}
 	return msgs, nil
+}
+
+func keptParams(k state.Kept) map[string]string {
+	p := map[string]string{}
+	if k.By != "" {
+		p["by"] = k.By
+	}
+	if !k.At.IsZero() {
+		p["at"] = k.At.Format(time.RFC3339)
+	}
+	return p
+}
+
+// ConflictVersion is one side of a conflict as the user sees it.
+type ConflictVersion struct {
+	Path    string    `json:"path"`
+	Author  string    `json:"author,omitempty"`
+	Time    time.Time `json:"time,omitzero"`
+	Size    int64     `json:"size"`
+	Deleted bool      `json:"deleted,omitempty"` // this side deleted the file
+	Folder  bool      `json:"folder,omitempty"`  // the name belongs to a folder (file against folder)
+}
+
+// Conflict is the next decision for one file: the accepted version (the one with the
+// name) against the oldest other version. More counts the versions still waiting after it.
+type Conflict struct {
+	Kind     string          `json:"kind"` // ConflictVersions or ConflictDeleted
+	Path     string          `json:"path"`
+	Accepted ConflictVersion `json:"accepted"`
+	Other    ConflictVersion `json:"other"`
+	More     int             `json:"more,omitempty"`
+	Cause    string          `json:"cause,omitempty"` // why the copy exists (F34)
+}
+
+const (
+	ConflictVersions = "versions" // several versions of a file: conflicted copies
+	ConflictDeleted  = "deleted"  // changed here or there, deleted on the other side
+)
+
+// ConflictList returns the open conflicts of the folder, one decision per file.
+func (e Engine) ConflictList(ctx context.Context, dir string) ([]Conflict, error) {
+	gitDir, msg, err := e.openRepo(ctx, dir)
+	if msg != "" {
+		return nil, fmt.Errorf("%s: %v", msg, err)
+	}
+	head, err := e.revParse(ctx, dir, "HEAD")
+	if err != nil || head == "" {
+		return nil, err
+	}
+	files, err := e.treeFiles(ctx, dir, head)
+	if err != nil {
+		return nil, err
+	}
+	infos, err := e.Conflicts(ctx, dir)
+	if err != nil {
+		return nil, err
+	}
+	var out []Conflict
+	for _, orig := range sortedKeys(plan.OpenConflicts(sortedKeys(files))) {
+		copies := plan.OldestFirst(plan.OpenConflicts(sortedKeys(files))[orig])
+		c := Conflict{Kind: ConflictVersions, Path: orig, More: len(copies) - 1}
+		if c.Accepted, err = e.currentVersion(ctx, dir, head, orig); err != nil {
+			return nil, err
+		}
+		c.Other = ConflictVersion{Path: copies[0]}
+		c.Other.Time, c.Other.Author, _ = plan.ConflictCopyVersion(copies[0])
+		if fi, err := os.Lstat(abs(dir, copies[0])); err == nil {
+			c.Other.Size = fi.Size()
+		}
+		for _, info := range infos[orig] {
+			if info.Copy == copies[0] {
+				c.Cause = info.Cause
+			}
+		}
+		out = append(out, c)
+	}
+	kept, err := state.LoadKept(filepath.Join(gitDir, "synk"))
+	if err != nil {
+		return nil, err
+	}
+	for _, k := range kept {
+		if !files[k.Path] {
+			continue
+		}
+		c := Conflict{Kind: ConflictDeleted, Path: k.Path, Other: ConflictVersion{Path: k.Path, Author: k.By, Time: k.At, Deleted: true}}
+		if c.Accepted, err = e.currentVersion(ctx, dir, head, k.Path); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Path < out[j].Path })
+	return out, nil
+}
+
+// currentVersion describes the file at p: last change in HEAD and its size in the folder.
+func (e Engine) currentVersion(ctx context.Context, dir, head, p string) (ConflictVersion, error) {
+	v := ConflictVersion{Path: p}
+	fi, err := os.Lstat(abs(dir, p))
+	switch {
+	case err == nil && fi.IsDir():
+		v.Folder = true
+		return v, nil
+	case err == nil:
+		v.Size = fi.Size()
+	}
+	v.Time, v.Author, err = e.versionInfo(ctx, dir, head, p)
+	return v, err
 }
 
 // Conflicts returns the open conflicted copies of the repository in dir, grouped by

@@ -24,3 +24,4 @@ Thumbs.db
 
 # GUI build output
 gui/build/
+/gui/gui

@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"synchronik/internal/plan"
@@ -53,4 +54,26 @@ func (e Engine) settingsChangeMessages(ctx context.Context, dir, oldHead, newHea
 		msgs = append(msgs, state.Message{Code: MsgRepoSettingsChanged, Path: plan.RepoSettingsFile, Detail: c})
 	}
 	return msgs
+}
+
+// FolderSettings returns the effective settings of the folder (this clone).
+func (e Engine) FolderSettings(ctx context.Context, dir string) (plan.FolderSettings, error) {
+	if _, msg, err := e.openRepo(ctx, dir); msg != "" {
+		return plan.FolderSettings{}, fmt.Errorf("%s: %v", msg, err)
+	}
+	return plan.EffectiveSettings(func(k string) string { return e.configGet(ctx, dir, k) }), nil
+}
+
+// SetFolderSetting checks and stores one setting of the folder. A running "synk watch"
+// picks it up with the next pass.
+func (e Engine) SetFolderSetting(ctx context.Context, dir, name, value string) error {
+	if _, msg, err := e.openRepo(ctx, dir); msg != "" {
+		return fmt.Errorf("%s: %v", msg, err)
+	}
+	key, stored, err := plan.ParseSetting(name, value)
+	if err != nil {
+		return err
+	}
+	_, err = e.run(ctx, dir, "config", key, stored)
+	return err
 }

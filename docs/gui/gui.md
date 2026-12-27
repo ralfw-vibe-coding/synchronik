@@ -16,11 +16,12 @@ Stand: 2026-12-27. Klickbarer Entwurf: [entwurf.html](entwurf.html) (im Browser 
 | 1 | Menüleiste | Zustand je Ordner, letzte Änderungen, „Jetzt senden“, Pause, Konflikt öffnen | `status --json`, `pending --json` |
 | 2 | Anmelden | GitLab-Adresse + App-ID (aus Einladungslink), Bestätigung im Browser mit Code | `login --json` |
 | 3 | Ordner wählen | Repos, in denen ich Mitglied bin, mit Rolle; ankreuzen, Ablageort | `repos --json`, `add` |
-| 4 | Übersicht | Konflikte, Probleme, zurückgehaltene Löschungen mit Handlung; Zustand je Ordner | `status`, `conflicts`, `deletions` |
+| 4 | Übersicht | Startseite: alle Ordner auf einen Blick (Zustand, nicht Gesendetes), Handlungen für alle Ordner („Jetzt senden“, „Alle pausieren“). Konflikte und Probleme nur als Zählerzeile („2 Konflikte · 3 offene Benachrichtigungen“) mit Verweis auf die Benachrichtigungen; Einzelheiten stehen dort und auf der Ordnerseite. Ausnahme: abgelaufene Anmeldung (betrifft alle Ordner) | `status`, `notifications` |
 | 5 | Aktivität | Wer hat was wann geändert; Filter Ordner/Person, Suche nach Datei und Person | `synk log --json` (umgesetzt) |
 | 6 | Verlauf | senkrechte Zeitleiste (Neuestes oben) mit Hauptstand, Zweigen als Spuren daneben, Kapiteln als Klammern, Tags | **neu**, F25/F35/F36 |
 | 7 | Dateien & Versionen | Zeitregler für den ganzen Ordner + Versionsliste je Datei, wiederherstellen | **neu:** `synk versions`, `synk restore` |
-| 8 | Einstellungen | Allgemein, Konto, pro Ordner, Benachrichtigungen | `git config synk.*`, `.synchronik.json` |
+| 8 | Einstellungen | Kein Eintrag in der Seitenleiste, sondern wie üblich: Zahnrad unten neben dem Konto, im macOS-Menü „Synchronik > Einstellungen …“ (⌘,) und im Menü des Menüleisten-Symbols (unter Windows das einzige Menü). Abmelden nur hier. Inhalt pro Ordner (oder alle): Wartezeit, Abrufintervall, Löschschwelle, Benachrichtigungen über Änderungen anderer; für die App: Sprache; Konto | `synk settings` (umgesetzt); Sprache in `gui.json` |
+| 9 | Benachrichtigungen | Liste neuer Probleme und (wenn gewünscht) Änderungen anderer; auflösen oder ignorieren (einzeln oder alle); aufgelöste verschwinden überall; Badge am Dock-Symbol mit der Zahl der offenen | `synk notifications` (umgesetzt) |
 
 ## Einstellungen
 
@@ -39,6 +40,8 @@ Drei Ebenen. Was weiter unten steht, überschreibt das Darüber.
 | Benachrichtigungen (Konflikt, Problem, Änderungen von anderen, gelöschte Dateien) | ✓ | ✓ | |
 | Mit dem Rechner starten | ✓ | | |
 | Sprache DE/EN | ✓ | | |
+
+**Sprache der App** (umgesetzt): Deutsch oder Englisch, nur für die GUI (synk selbst bleibt englisch). Gespeichert in `gui.json` im Konfigurationsordner von synk (`$SYNK_HOME` bzw. `<Benutzer-Konfiguration>/synchronik`), also je Profil. Ohne Wahl entscheidet die Sprache des Rechners: Deutsch, wenn die erste bevorzugte Sprache Deutsch ist (macOS `AppleLanguages`, Windows `GetUserDefaultUILanguage`, sonst `LANG`), sonst Englisch. Nach einer Änderung laden alle Fenster neu, das Menü des Menüleisten-Symbols wechselt sofort. Die Oberfläche hat beide Texte direkt im Code (`L(de, en)`), feste Texte im HTML über ein Wörterbuch.
 | Ablageort für neue Ordner (Standard `~/Synchronik`) | ✓ | | |
 | Konto: angemeldet als, abmelden, Instanz, Profile | ✓ | | |
 | Ausgeschlossene Dateien (zusätzlich) | | ✓ | später ✓ |
@@ -57,9 +60,9 @@ Beides, in einem Bildschirm:
 ## Zur Diskussion
 
 1. **Reihenfolge.** Vorschlag für die erste GUI-Version: 1–4 und 8 (einrichten, sehen, Konflikte lösen, Einstellungen). Dann 7 (Wiederherstellen) und 5 (Aktivität). Zuletzt 6 (Verlauf), weil Zweige und Kapitel in synk selbst noch fehlen.
-2. **Konflikt lösen in der GUI:** „Beide öffnen“, „Meine behalten“, „Andere behalten“. Behalten heißt: die andere Fassung wird zur Konfliktkopie gelöscht bzw. ersetzt das Original. Reicht das?
+2. **Konflikt lösen in der GUI:** entschieden und umgesetzt. In den Benachrichtigungen und auf der Ordnerseite hat jeder Konflikt zwei Icons (Lucide): „Auflösen“ (Schraubenschlüssel) und „Ignorieren“ (durchgestrichenes Auge). Auflösen öffnet einen Dialog (schließen mit „x“): links „Gültige Version“, rechts „Konfliktversion“, je mit „Öffnen“, „Im Finder zeigen“ und „Behalten“ in einer Reihe, darunter „Beide behalten“ (die Konfliktversion heißt dann „… (version …)“). Bei „geändert gegen gelöscht“: „Datei behalten“ oder „Doch löschen“. Nach der Wahl schließt der Dialog sofort. Details: architektur.md 6.6 und 6.9.
 3. **Was zeigt das Symbol in der Menüleiste?** Nur Zustand, oder auch eine Zahl (z. B. offene Konflikte)?
-4. **Benachrichtigungen:** Konflikte und Probleme immer. Änderungen anderer: nie, gesammelt (z. B. „Andrea hat 5 Dateien geändert“), oder pro Ordner wählbar?
+4. **Benachrichtigungen:** entschieden und umgesetzt. Konflikte und Probleme immer. Änderungen anderer pro Ordner einstellbar: nie, oder welche Arten (neu, geändert, gelöscht). Anzeige als Liste und als Badge am Dock-Symbol (Zahl der offenen), kein Toast. Auflösen oder ignorieren, einzeln oder alle. Ignorierte bleiben sichtbar, aufgelöste verschwinden. Details: architektur.md 6.9.
 5. **Einladungslink:** Der Admin verschickt einen Link `synchronik://setup?url=…&client_id=…`. Klick öffnet die App mit ausgefüllter Anmeldung. Alternativ eine kleine Datei zum Doppelklicken.
 6. **Zweige für Laien:** Im Entwurf öffnet „Mitarbeiten“ einen Zweig als eigenen Ordner daneben (Worktree, F36). Damit muss niemand im Ordner „umschalten“. Ist das die einzige Art, oder auch Umschalten im Ordner?
 7. **Profile in der GUI:** versteckt (Standardprofil) und nur unter „Mehrere Personen an diesem Rechner?“ sichtbar?

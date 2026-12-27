@@ -62,8 +62,12 @@ func (e Engine) Sync(ctx context.Context, dir string) state.Result {
 	defer lock.Release()
 
 	r = e.syncLocked(ctx, dir, gitDir, r)
-	if prev, err := state.Load(synkDir); err != nil || !state.Same(prev, r) {
+	prev, err := state.Load(synkDir)
+	if err != nil || !state.Same(prev, r) {
 		_ = state.AppendLog(synkDir, r) // only when something changed, so the log stays small
+	}
+	if err == nil {
+		_ = e.notify(ctx, dir, synkDir, prev, r) // notifications must never fail a pass
 	}
 	_ = state.Save(synkDir, r)
 	return r

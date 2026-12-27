@@ -240,10 +240,10 @@ Geöffnete Dateien werden **zurückgestellt:**
 - **Nachprüfung:** Größe und `mtime` jeder Datei werden vor `git add` festgehalten. Hat sich eine Datei danach geändert, wird sie wieder aus dem Index genommen und im nächsten Durchlauf erneut versucht.
 - **Zurückstellen ohne fremdes Zutun von Git:** Git überschreibt beim Vorspulen auch Dateien mit `skip-worktree`. Deshalb aktualisiert synk den Arbeitsordner auf einen **Zwischenbaum**: den neuen Stand, in dem die zurückgestellten Dateien ihren bisherigen Eintrag behalten (`read-tree -m -u HEAD <zwischenbaum>`). Git hat für sie nichts zu tun und fasst sie nicht an. Danach setzt synk Index und `HEAD` auf den echten neuen Stand. Die zurückgestellten Dateien bekommen im Index die neue Fassung mit `skip-worktree`, damit sie nicht als lokale Änderung zählen. Ist eine Datei auf dem Server gelöscht, verschwindet sie aus dem Index. Bis zum Abschluss überspringt synk sie beim Committen.
 - **Zurückgestellt wird** außer bei geöffneten Dateien auch, wenn die Datei lokal geändert, aber noch nicht committet ist (Karenzzeit läuft) oder als neue, noch nicht committete Datei einer eingehenden gleichnamigen Datei im Weg steht. Bisher hätte das die ganze Aktualisierung blockiert.
-- **Abschluss** zu Beginn jedes Durchlaufs, sobald die Datei geschlossen ist und die Karenzzeit abgelaufen ist. Unverändert (gleicher Inhalt wie vorher): neue Fassung schreiben. Lokal gelöscht: neue Fassung schreiben (Ändern gewinnt). Lokal geändert: die lokale Datei wird zur Konfliktkopie umbenannt (Zeit = ihre `mtime`, Benutzer = `user.name`), dann wird die neue Fassung geschrieben. Die Kopie wird nach der Karenzzeit wie jede neue Datei committet.
+- **Abschluss** zu Beginn jedes Durchlaufs, sobald die Datei geschlossen ist und die Karenzzeit abgelaufen ist. Unverändert (gleicher Inhalt wie vorher): neue Fassung schreiben. Lokal gelöscht: neue Fassung schreiben (Ändern gewinnt). Lokal geändert: Textdateien werden zuerst zusammengeführt (Basis = die Fassung, von der beide Seiten ausgingen, `git merge-file`). Betreffen die Änderungen verschiedene Stellen, stehen beide in der Datei (`update_merged`), sie wird wie jede lokale Änderung nach der Karenzzeit committet. Bei Überschneidung oder Binärdateien wird die lokale Datei zur Konfliktkopie umbenannt (Zeit = ihre `mtime`, Benutzer = `user.name`), dann wird die neue Fassung geschrieben. Die Kopie wird nach der Karenzzeit wie jede neue Datei committet.
 - **Nur lesende Systemdienste zählen nicht:** Finder-Vorschau (QuickLook), Miniaturbilder und Spotlight öffnen Dateien, um sie anzuzeigen oder zu indizieren, und speichern nie. Hält nur einer von ihnen eine Datei offen, darf synk sie ersetzen oder löschen (`plan.HeldOpen`, Liste der Prozessnamen in `internal/plan/quiet.go`, `lsof +c 0` liefert die vollen Namen). Unbekannte Prozesse zählen weiter als „geöffnet“. Unter Windows (Explorer-Vorschau) folgt das in Schritt 11.
 - **`lsof`** läuft nur für die Dateien, die eine eingehende Änderung betrifft, mit einer Zeitgrenze von 5 Sekunden (Netzlaufwerke können `lsof` blockieren). Ohne `lsof`, bei Zeitüberschreitung oder Fehler bleibt nur die Erkennung über Sperrdateien. Dann meldet synk `open_file_check_unavailable` mit dem Grund. Die Aktualisierung läuft trotzdem, der Status ändert sich nicht, aber die GUI kann darauf hinweisen.
-- Meldungscodes: `update_deferred` (Pfad), `waiting_for_quiet_time` (Anzahl), `open_file_check_unavailable` (Grund), `stale_save_merged` (Pfad). Status `pending`, solange etwas wartet und sonst nichts zu tun ist.
+- Meldungscodes: `update_deferred` (Pfad), `waiting_for_quiet_time` (Anzahl), `open_file_check_unavailable` (Grund), `stale_save_merged` (Pfad), `update_merged` (Pfad). Status `pending`, solange etwas wartet und sonst nichts zu tun ist.
 
 **Speichern auf altem Stand** (MVP-Schritt 6c): Viele Programme lesen eine Datei, schließen sie wieder und halten den Inhalt im Speicher, ohne Sperrdatei und ohne offenen Handle (z. B. GridCraft, vermutlich auch Vorschau, TextEdit, Pages). Sie sind nicht als geöffnet erkennbar, und Sperren will synk bewusst nicht einführen. Speichert ein solches Programm nach einer eingehenden Änderung, schreibt es seinen alten Stand über die neue Fassung („verlorenes Update“). synk erkennt das im Nachhinein:
 - **Ankunft vermerken:** Schreibt synk eine neue Fassung über eine vorhandene Datei, merkt es sich Zeit, bisherigen Inhalt (Blob) und wann die alte Fassung zuletzt in einem Programm geöffnet wurde (`.git/synk/arrivals.json`, Einträge verfallen nach 24 Stunden). Den Öffnungszeitpunkt liefert macOS im erweiterten Attribut `com.apple.lastuseddate#PS`. Er muss **vor** dem Schreiben gelesen werden, weil Git die Datei ersetzt und das Attribut dabei verloren geht.
@@ -262,6 +262,8 @@ Geöffnete Dateien werden **zurückgestellt:**
 Offen: Word, PowerPoint, LibreOffice, Acrobat, Vorschau, TextEdit, Pages, Bildbearbeitung; Windows insgesamt. Hinweis für Tests: Excel kann zwei gleichnamige Dateien nicht gleichzeitig öffnen, deshalb auf der anderen Seite ein anderes Programm verwenden.
 
 ### 6.4 Namen der Konfliktkopien
+
+**Grundsatz (entschieden 2026-12-27):** Einfache Fälle führt synk selbst zusammen: Textdateien, die auf beiden Seiten an verschiedenen Stellen geändert wurden, mit gemeinsamem Ausgangsstand (Git-Merge, zurückgestellte Änderungen, Speichern auf altem Stand). Alles andere wird eine sichtbare Konfliktkopie: Überschneidungen, Binärdateien, gleichzeitig neu angelegte Dateien ohne gemeinsamen Ausgangsstand. Keine Heuristiken darüber hinaus („die längere Fassung gewinnt“ o. Ä.). Ein offensichtlicher Konflikt ist besser als ein verpatzter Merge.
 
 ```
 abc.docx
@@ -290,7 +292,7 @@ Grundregel bleibt: Pro Datei behält die Fassung, die zuerst auf dem Server war,
 | Drei Personen ändern dieselbe Datei gleichzeitig | A kommt zuerst an und behält den Namen. B und C erhalten je eine Kopie mit eigenem Namen und eigener Zeit, also bei N Fassungen N−1 Kopien |
 | Dieselbe Person, wiederholte Konflikte an derselben Datei | unterschiedliche Zeiten. Bei gleicher Minute ` 2`, ` 3` |
 | Konflikt an einer Konfliktkopie | Kopien sind normale Dateien, es entsteht eine Kopie der Kopie. Selten, akzeptiert |
-| Ändern gegen Löschen | **Die Änderung gewinnt:** Die Datei bleibt bzw. wird wiederhergestellt. Keine Kopie, aber eine Meldung |
+| Ändern gegen Löschen | **Die Änderung gewinnt zunächst:** Die Datei bleibt bzw. wird wiederhergestellt. Keine Kopie. Wer zusammenführt, entscheidet danach, ob die Löschung doch gelten soll (6.6) |
 | Umbenennen gegen Ändern | Git erkennt die Umbenennung, die Änderung landet in der umbenannten Datei. Gelingt das nicht sauber: Kopie |
 | Beide legen eine neue Datei mit gleichem Namen an | wie gleichzeitiges Ändern: Kopie |
 | Gleicher Name bis auf Groß/Klein (`Angebot.docx` / `angebot.docx`) | wie gleicher Name: Die zweite wird zur Kopie |
@@ -303,8 +305,8 @@ Grundregel bleibt: Pro Datei behält die Fassung, die zuerst auf dem Server war,
 - `merge-tree --write-tree -z --no-messages` liefert den zusammengeführten Baum und pro strittigem Pfad die Stufen 1 (Basis), 2 (lokal) und 3 (Server). Die Entscheidung trifft die reine Funktion `plan.ResolveConflicts`: Stufe 2 und 3 → Server-Fassung unter dem Namen, lokale als Kopie. Nur eine Stufe → Änderung gewinnt. Eine Fassung, die Git beiseitegelegt hat (`name~zweig`, Datei gegen Ordner), wird zur Kopie unter dem ursprünglichen Namen.
 - Der konfliktfreie Baum entsteht in einem privaten Index (`.git/synk/merge-index`). Der Index des Nutzers und der Arbeitsordner bleiben unberührt, bis der fertige Merge-Commit per Fast-Forward übernommen wird.
 - **Groß/Klein-Kollisionen** (A18) meldet Git nicht als Konflikt. synk prüft deshalb jeden zusammengeführten Baum mit `names.Collisions`: Die Datei, die auf dem Server liegt, behält den Namen, die andere wird zur Kopie. Kollisionen von Ordnern werden im MVP nur gemeldet (`case_collision`).
-- **Offene Konflikte** erkennt synk ohne eigenes Gedächtnis (L4) am Namensmuster der Kopien im aktuellen Stand. Solange es welche gibt, ist der Status `conflict`. „Ändern gegen Löschen“ ist nur ein Hinweis (`modified_file_kept`), der Status bleibt `synced`.
-- Meldungscodes: `conflict_copy_created` (Pfad = Original, Detail = Kopie), `conflict_copy_open` (Pfad = Kopie, Detail = Original), `modified_file_kept`, `case_collision`.
+- **Offene Konflikte** erkennt synk ohne eigenes Gedächtnis (L4) am Namensmuster der Kopien im aktuellen Stand. Solange es welche gibt, ist der Status `conflict`. „Ändern gegen Löschen“ lässt sich nicht am Stand ablesen. synk merkt es sich deshalb in `.git/synk/kept.json` (Pfad, wer gelöscht hat, wann), bis entschieden ist oder die Datei ohnehin fehlt. Solange ist es ein offener Konflikt (`deletion_conflict_open`, Status `conflict`).
+- Meldungscodes: `conflict_copy_created` (Pfad = Original, Detail = Kopie), `conflict_copy_open` (Pfad = Kopie, Detail = Original), `modified_file_kept` (gerade eben), `deletion_conflict_open` (Pfad, Parameter `by`, `at`), `case_collision`.
 
 **Überblick:** `synk conflicts` (und später die GUI) listet alle offenen Kopien, gruppiert nach Originaldatei. Erledigt ist ein Konflikt, sobald die Kopie gelöscht oder umbenannt wurde.
 
@@ -323,7 +325,22 @@ Umsetzung: Die Meldung `conflict_copy_created` trägt die Parameter `cause`, `by
 
 **Zeitfenster beim Speichern auf altem Stand:** Bis synk umbenennt, zeigt die Datei die lokal gespeicherte Fassung. Das Fenster ist mindestens die Karenzzeit (`synk.quietTime`) lang, im Mittel Karenzzeit plus einen halben Abstand zwischen zwei Durchläufen. Es geht dabei nichts verloren, die neuere Fassung liegt im Commit. Eine kürzere, eigene Karenzzeit nur für diesen Fall (z. B. 10 s) ist denkbar, wird aber erst eingeführt, wenn die Praxis zeigt, dass das Fenster stört.
 
-### 6.6 Gemeinsame Einstellungen eines Repos
+### 6.6 Konflikte auflösen
+
+Die Auflösung startet der Nutzer bewusst. Pro Datei gibt es immer **eine akzeptierte Version** (die mit dem Namen) und null oder mehr andere Versionen (Konfliktkopien). Angeboten wird immer ein Paar: die akzeptierte und die **älteste andere** (Zeit aus dem Kopienamen, `plan.OldestFirst`). Danach gibt es wieder genau eine akzeptierte. Bleiben weitere Kopien, folgt das nächste Paar.
+
+| Wahl (`synk resolve <ordner> <datei> --keep …`) | Mehrere Versionen | Geändert gegen gelöscht |
+|---|---|---|
+| `accepted` | die Kopie wird gelöscht | die Datei bleibt |
+| `other` | die Kopie ersetzt die akzeptierte und übernimmt ihren Namen | die Datei wird doch gelöscht |
+| `both` | die Kopie bekommt einen normalen Namen: `conflict` → `version`, z. B. `abc (version 2026-12-24 21-20-32 bernd).docx`, und zählt nicht mehr als Konflikt | – |
+
+- Die verworfene Version bleibt im Verlauf (I2). Hat sich eine der beiden Dateien seit dem letzten Durchlauf geändert (ungesendete Arbeit, zurückgestellte Aktualisierung), lehnt synk ab (`ErrChangedMeanwhile`) und bittet, nach dem nächsten Abgleich erneut zu entscheiden.
+- Die Entscheidung wird sofort committet, nur mit den betroffenen Pfaden (`commit -- <pfade>`), unter der Repo-Sperre (L6). Die GUI schließt den Dialog sofort und gleicht im Hintergrund ab. Scheitert die Entscheidung, öffnet sich der Dialog wieder mit dem Grund.
+- Hat ein Ordner den Namen (Datei gegen Ordner), ist `other` nicht möglich.
+- `synk conflicts --json` liefert pro Datei die nächste Entscheidung: Art (`versions`, `deleted`), beide Versionen mit Autor, Zeit und Größe, Ursache und wie viele Versionen danach noch warten.
+
+### 6.7 Gemeinsame Einstellungen eines Repos
 
 Einstellungen, die für alle Beteiligten gleich gelten sollen, stehen in der Datei **`.synchronik.json`** im Wurzelordner des Repos. Sie wird wie jede andere Datei synchronisiert. So kennt jeder Klon dieselben Werte, auch neu hinzukommende, ohne Server-Funktion und ohne Kosten (GitLab CE kann keine Grenzen pro Projekt setzen).
 
@@ -337,6 +354,26 @@ Einstellungen, die für alle Beteiligten gleich gelten sollen, stehen in der Dat
 - **Fehlerhafte Datei:** Meldung `repo_settings_invalid`, Status `problem`, es gelten die Standardwerte.
 - **Schutz gegen Irrtum, nicht gegen Absicht:** Wer Git direkt benutzt oder die Datei ändert, kommt vorbei. Durch die Meldung fällt eine Änderung aber auf.
 - Später können hier weitere gemeinsame Werte stehen, etwa die Löschschwelle.
+
+
+### 6.8 Einstellungen eines Ordners
+
+Jeder Klon hat seine eigenen Einstellungen in der lokalen Git-Konfiguration. `synk settings [--json] [--set name=wert]… [<ordner>…]` zeigt und ändert sie, ohne Ordnerangabe für alle Ordner des Profils. Die Prüfung ist eine reine Funktion (`plan.ParseSetting`). Ein laufendes `synk watch` übernimmt Änderungen mit dem nächsten Durchlauf.
+
+| Name | Git-Schlüssel | Standard | Werte |
+|---|---|---|---|
+| `quiet_time` | `synk.quietTime` | 2 Minuten | Dauer (`90s`, `2m`, auch Sekunden als Zahl), 0 bis 24 h |
+| `interval` | `synk.interval` | 1 Minute | Dauer, 5 s bis 24 h |
+| `delete_threshold` | `synk.deleteThreshold` | 50 | Zahl, 0 = nie zurückhalten |
+| `notify` | `synk.notify` | `none` | `none`, `all` oder Liste aus `added`, `modified`, `deleted` (Umbenennen zählt als Ändern) |
+
+### 6.9 Benachrichtigungen
+
+Eine Benachrichtigung ist ein **Ereignis**. Sie ist **offen**, bis der Nutzer sie **ignoriert** oder ihr Problem **aufgelöst** ist. Ignorierte bleiben in der Liste und lassen sich weiter auflösen. Aufgelöste erscheinen gar nicht mehr, auf allen Rechnern: synk listet eine Problem-Benachrichtigung nur, solange ihre Lage noch unter den Meldungen des letzten vollständigen Durchlaufs ist (`plan.Resolved`; bei Fehler, Pause oder „beschäftigt“ bleibt alles, wie es ist). Löst Bernd einen Konflikt, verschwindet die Benachrichtigung bei Anna mit ihrem nächsten Durchlauf. Das Badge zeigt die Zahl der offenen, ohne offene gibt es keins. Es gibt zwei Arten:
+- **Probleme** (immer): Nach jedem Durchlauf vergleicht synk die Meldungen mit denen des vorigen Durchlaufs (`plan.ProblemNotices`). Neu aufgetretene Lagen, die den Nutzer brauchen, werden zur Benachrichtigung: neuer Konflikt (einmal pro Datei, auch bei mehreren Kopien), „geändert gegen gelöscht“, zurückgehaltene Löschungen, zu große Datei, ungültiger Name, blockierte Aktualisierung, umgeschriebene Historie, fehlendes git-lfs u. a. Vorübergehendes (Warten, offline, beschäftigt) und Hinweise nicht.
+- **Änderungen anderer** (nur wenn gewünscht, `notify`): die Commits zwischen dem Stand vor und nach dem Durchlauf, ohne eigene (gleiche E-Mail) und ohne gewöhnliche Merges, gefiltert nach den gewünschten Arten (`plan.ChangeNotices`). Eine Benachrichtigung pro Commit, mit Anzahl je Art und den ersten Dateien.
+
+Speicherung pro Ordner in `.git/synk`: Der Durchlauf hängt an `notifications.json` an (unter der Repo-Sperre, älter als 60 Tage oder über 500 Einträge fallen weg). Ignoriert-Markierungen stehen getrennt in `notifications-ignored.json` (einzelne IDs und „alle bis ID“), damit Markieren nie mit einem Durchlauf kollidiert. Die ID ist die Ankunftszeit in Nanosekunden. `synk notifications [--json] [--ignore <id>]… [--ignore-all]` listet und ignoriert. Die App zeigt die Zahl der offenen als Badge am Dock-Symbol (Wails-Dienst `dock`, unter Windows an der Taskleiste) und die Liste auf der Seite „Benachrichtigungen“. Einen Toast gibt es bewusst nicht.
 
 ## 7. Konfiguration, Zugangsdaten, Protokoll
 

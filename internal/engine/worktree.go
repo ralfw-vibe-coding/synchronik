@@ -18,6 +18,7 @@ import (
 // Message codes of step 6 (stable, part of the status interface).
 const (
 	MsgUpdateDeferred   = "update_deferred"             // path: incoming change waits until the file is closed
+	MsgUpdateMerged     = "update_merged"               // path: local and incoming change of a text file were merged
 	MsgWaitingForQuiet  = "waiting_for_quiet_time"      // detail: number of local changes not yet committed
 	MsgOpenCheckFailed  = "open_file_check_unavailable" // detail: why; only lock files were checked
 	zeroOID             = "0000000000000000000000000000000000000000"
@@ -352,11 +353,14 @@ func (e Engine) processDeferred(ctx context.Context, dir, synkDir string) ([]sta
 			continue
 		}
 		opened := openedBefore(dir, []string{d.Path})
-		m, wrote, err := e.finishDeferred(ctx, dir, d, fi, exists)
+		m, wrote, err := e.finishDeferred(ctx, dir, synkDir, d, fi, exists)
 		if err != nil {
 			return msgs, still, err
 		}
 		msgs = append(msgs, m...)
+		if err := e.recordDeferredKept(ctx, dir, synkDir, m); err != nil {
+			return msgs, still, err
+		}
 		if wrote && d.Old != "" {
 			if err := recordArrivals(synkDir, opened, map[string]string{d.Path: d.Old}); err != nil {
 				return msgs, still, err
@@ -369,7 +373,7 @@ func (e Engine) processDeferred(ctx context.Context, dir, synkDir string) ([]sta
 // finishDeferred writes the new version of a deferred file. If the file was saved
 // locally in the meantime, the local version becomes a conflicted copy, because the
 // server version was there first (architecture 6.4).
-func (e Engine) finishDeferred(ctx context.Context, dir string, d state.Deferred, fi os.FileInfo, exists bool) (msgs []state.Message, wrote bool, err error) {
+func (e Engine) finishDeferred(ctx context.Context, dir, synkDir string, d state.Deferred, fi os.FileInfo, exists bool) (msgs []state.Message, wrote bool, err error) {
 	entries, err := e.indexEntries(ctx, dir, d.Path)
 	if err != nil {
 		return nil, false, err
@@ -413,7 +417,22 @@ func (e Engine) finishDeferred(ctx context.Context, dir string, d state.Deferred
 		return []state.Message{{Code: MsgModifiedFileKept, Path: d.Path}}, false, nil
 	}
 
-	// Changed locally and on the server: keep the local version as a conflicted copy.
+	// Changed locally and on the server. Text files are merged first (base = the version
+	// both started from); changes in different places need no copy. The merged file is a
+	// local change and is committed like any other after the quiet time.
+	if inIndex && d.Old != "" && plan.IsTextPath(d.Path) {
+		merged, clean, err := e.mergeText(ctx, dir, synkDir, d.Path, d.Old, idx.OID)
+		if err != nil {
+			return nil, false, err
+		}
+		if clean {
+			if err := os.WriteFile(abs(dir, d.Path), merged, fi.Mode().Perm()); err != nil {
+				return nil, false, err
+			}
+			return []state.Message{{Code: MsgUpdateMerged, Path: d.Path}}, false, nil
+		}
+	}
+	// Overlapping changes or a binary file: keep the local version as a conflicted copy.
 	name, err := e.keepAsConflictCopy(ctx, dir, d.Path)
 	if err != nil {
 		return nil, false, fmt.Errorf("keeping local version of %s: %w", d.Path, err)
@@ -440,4 +459,25 @@ func (e Engine) indexEntries(ctx context.Context, dir, p string) (map[string]pla
 func fileExists(p string) bool {
 	_, err := os.Lstat(p)
 	return err == nil
+}
+
+// recordDeferredKept remembers who deleted a file that a finished deferred update kept
+// (modify beats delete), so the user can still decide for the deletion.
+func (e Engine) recordDeferredKept(ctx context.Context, dir, synkDir string, msgs []state.Message) error {
+	var kept []state.Kept
+	for _, m := range msgs {
+		if m.Code != MsgModifiedFileKept {
+			continue
+		}
+		k := state.Kept{Path: m.Path, By: e.configGet(ctx, dir, "user.name"), At: time.Now()} // deleted here
+		if out, _ := e.run(ctx, dir, "--literal-pathspecs", "ls-tree", "--name-only", "HEAD", "--", m.Path); strings.TrimSpace(out) == "" {
+			at, by, err := e.versionInfo(ctx, dir, "HEAD", m.Path) // deleted on the server
+			if err != nil {
+				return err
+			}
+			k.By, k.At = by, at
+		}
+		kept = append(kept, k)
+	}
+	return state.AddKept(synkDir, kept...)
 }

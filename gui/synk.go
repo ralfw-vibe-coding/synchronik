@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/services/dock"
 )
 
 // Synk runs the synk command line program. It is bound to the frontend as a service:
@@ -26,6 +27,10 @@ type Synk struct {
 	bin      string
 	app      *application.App
 	showMain func()
+	// onLanguage updates the texts the Go side shows (menu, dialogs) after a change.
+	onLanguage func(lang string)
+
+	dock *dock.DockService
 
 	mu    sync.Mutex
 	watch *exec.Cmd // "synk watch" started by the app
@@ -250,6 +255,148 @@ func (s *Synk) Deletions(folder, action string) error {
 	return err
 }
 
+// Conflicts returns the next decision per file of all folders (synk conflicts --json).
+func (s *Synk) Conflicts() (json.RawMessage, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	out, err := s.run(ctx, "conflicts", "--json")
+	if err != nil {
+		return nil, err
+	}
+	if !json.Valid(out) {
+		return nil, fmt.Errorf("synk conflicts: no valid answer")
+	}
+	return out, nil
+}
+
+// Resolve carries out the decision for the next conflict of a file: keep "accepted",
+// "other" or "both". The folder is synchronized right after, in the background, so the
+// others get it; the call returns as soon as the decision is committed.
+func (s *Synk) Resolve(folder, file, keep string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	if _, err := s.strict(ctx, "resolve", folder, file, "--keep", keep); err != nil {
+		return err
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		_, _ = s.run(ctx, "sync", folder)
+		s.UpdateBadge()
+	}()
+	return nil
+}
+
+// Notification is an entry of "synk notifications --json" (only what the badge needs;
+// the page gets the raw JSON).
+type Notification struct {
+	ID      string `json:"id"`
+	Repo    string `json:"repo"`
+	Ignored bool   `json:"ignored"`
+}
+
+// Notifications lists the notifications of all folders, newest first, and updates the badge.
+func (s *Synk) Notifications() (json.RawMessage, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	out, err := s.run(ctx, "notifications", "--json")
+	if err != nil {
+		return nil, err
+	}
+	if !json.Valid(out) {
+		return nil, fmt.Errorf("synk notifications: no valid answer")
+	}
+	s.setBadge(out)
+	return out, nil
+}
+
+// Ignore sets notifications aside (all of them if ids is empty); they stay listed.
+func (s *Synk) Ignore(ids []string) error {
+	args := []string{"notifications"}
+	if len(ids) == 0 {
+		args = append(args, "--ignore-all")
+	}
+	for _, id := range ids {
+		args = append(args, "--ignore", id)
+	}
+	_, err := s.strict(context.Background(), args...)
+	s.UpdateBadge()
+	return err
+}
+
+// UpdateBadge shows the number of open notifications on the app icon (none: no badge).
+func (s *Synk) UpdateBadge() {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if out, err := s.run(ctx, "notifications", "--json"); err == nil {
+		s.setBadge(out)
+	}
+}
+
+func (s *Synk) setBadge(out []byte) {
+	var list []Notification
+	if s.dock == nil || json.Unmarshal(out, &list) != nil {
+		return
+	}
+	n := 0
+	for _, x := range list {
+		if !x.Ignored {
+			n++
+		}
+	}
+	if n == 0 {
+		_ = s.dock.RemoveBadge()
+		return
+	}
+	_ = s.dock.SetBadge(strconv.Itoa(n))
+}
+
+// Settings returns the settings of all folders (synk settings --json).
+func (s *Synk) Settings() (json.RawMessage, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	out, err := s.run(ctx, "settings", "--json")
+	if err != nil {
+		return nil, err
+	}
+	if !json.Valid(out) {
+		return nil, fmt.Errorf("synk settings: no valid answer")
+	}
+	return out, nil
+}
+
+// SetSetting changes a setting of one folder, or of all folders if folder is "".
+func (s *Synk) SetSetting(folder, name, value string) error {
+	args := []string{"settings", "--set", name + "=" + value}
+	if folder != "" {
+		args = append(args, folder)
+	}
+	_, err := s.strict(context.Background(), args...)
+	return err
+}
+
+// OpenFile opens a file with its default program.
+func (s *Synk) OpenFile(path string) error {
+	switch runtime.GOOS {
+	case "darwin":
+		return exec.Command("open", path).Start()
+	case "windows":
+		return exec.Command("rundll32", "url.dll,FileProtocolHandler", path).Start()
+	}
+	return exec.Command("xdg-open", path).Start()
+}
+
+// RevealFile shows a file selected in Finder or Explorer.
+func (s *Synk) RevealFile(path string) error {
+	switch runtime.GOOS {
+	case "darwin":
+		return exec.Command("open", "-R", path).Start()
+	case "windows":
+		return exec.Command("explorer", "/select,"+path).Start()
+	}
+	return exec.Command("xdg-open", filepath.Dir(path)).Start()
+}
+
 // RemoveFolder stops synchronizing a folder; the folder and its files stay.
 func (s *Synk) RemoveFolder(folder string) error {
 	_, err := s.strict(context.Background(), "remove", folder)
@@ -456,7 +603,7 @@ func (s *Synk) Add(project, dir string) error {
 // ChooseFolder lets the user pick a folder.
 func (s *Synk) ChooseFolder(start string) (string, error) {
 	return s.app.Dialog.OpenFile().
-		SetTitle("Ablageort wählen").
+		SetTitle(tr(s.Language(), "Ablageort wählen", "Choose location")).
 		CanChooseDirectories(true).
 		CanChooseFiles(false).
 		CanCreateDirectories(true).

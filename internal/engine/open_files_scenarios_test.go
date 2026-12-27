@@ -176,6 +176,34 @@ func TestIncomingChangeMeetsUnsettledLocalEdit(t *testing.T) {
 	}
 }
 
+// Same situation, but the two edits touch different lines of a text file: they are merged
+// and no copy is made.
+func TestIncomingChangeMeetsUnsettledLocalEdit_MergedWhenTextDiffers(t *testing.T) {
+	w := newWorld(t)
+	a, b := w.add("anna"), w.add("bernd")
+	w.shared("x.md", "# titel\n\nzeile 3\nzeile 4\nzeile 5\n", a, b)
+
+	setQuiet(b, "1h")
+	b.Write("x.md", "# titel\n\nzeile 3\nzeile 4\nzeile 5 bernd\n")
+	a.Write("x.md", "# titel\n\nzeile 3 anna\nzeile 4\nzeile 5\n")
+	w.sync(a, state.Synced)
+	w.sync(b, state.Pending)
+	setQuiet(b, "0")
+	r := w.sync(b, state.Synced)
+	if !hasMessage(r, MsgUpdateMerged, "x.md") {
+		t.Errorf("messages %+v", r.Messages)
+	}
+	want := "# titel\n\nzeile 3 anna\nzeile 4\nzeile 5 bernd\n"
+	if b.Read("x.md") != want || len(copiesOf(b, "x.md")) != 0 {
+		t.Fatalf("x.md %q, files %v", b.Read("x.md"), files(b))
+	}
+	w.converge(a, b)
+	if a.Read("x.md") != want {
+		t.Errorf("anna has %q", a.Read("x.md"))
+	}
+	clean(t, b)
+}
+
 // Deleted on the server while open locally: the file stays until closed, and is not
 // committed back as a new file in the meantime.
 func TestDeletionOfOpenFileIsDeferred(t *testing.T) {
